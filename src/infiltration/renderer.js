@@ -1,10 +1,13 @@
 import {
   ALERT_STATE,
+  BIOMES,
+  CAMERA_KINDS,
   CELL,
   ENEMY_KIND,
   GADGETS,
   LOOT_TYPES,
   PICKUP_TYPES,
+  PROP_TYPES,
   TILE_SIZE,
   VIEW_H,
   VIEW_W,
@@ -16,10 +19,14 @@ export class InfiltrationRenderer {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.ctx.imageSmoothingEnabled = false;
-    this.tileAtlas = this._buildTileAtlas();
+    this.atlasCache = new Map();
   }
 
-  _buildTileAtlas() {
+  _getBiomeAtlas(biome) {
+    const b = biome || BIOMES[0];
+    if (this.atlasCache.has(b.id)) return this.atlasCache.get(b.id);
+
+    const pal = b.palette;
     const atlas = {};
     const make = (drawFn) => {
       const c = document.createElement('canvas');
@@ -31,85 +38,107 @@ export class InfiltrationRenderer {
       return c;
     };
 
+    // Sòl exterior del bioma (neu, sorra, jungla, bosc, roca, terra)
     atlas[CELL.GRASS] = make((g) => {
-      g.fillStyle = '#1d3124';
+      g.fillStyle = pal.extA;
       g.fillRect(0, 0, 32, 32);
-      g.fillStyle = '#253f2e';
-      for (let i = 0; i < 12; i++) g.fillRect((i * 7) % 30, (i * 13) % 30, 2, 2);
-      g.fillStyle = '#15251b';
+      g.fillStyle = pal.extB;
+      for (let i = 0; i < 11; i++) {
+        g.fillRect((i * 7 + 3) % 29, (i * 13 + 5) % 29, 3, 2);
+      }
+      g.fillStyle = pal.extDot;
       g.fillRect(6, 10, 3, 2);
       g.fillRect(21, 24, 3, 2);
     });
 
+    // Passadissos del laberint
     atlas[CELL.STONE_FLOOR] = make((g) => {
-      g.fillStyle = '#2b303a';
+      g.fillStyle = pal.corridorA;
       g.fillRect(0, 0, 32, 32);
-      g.fillStyle = '#363c48';
+      g.fillStyle = pal.corridorB;
       g.fillRect(1, 1, 14, 14);
       g.fillRect(17, 1, 14, 14);
       g.fillRect(1, 17, 9, 14);
       g.fillRect(12, 17, 19, 14);
-      g.fillStyle = '#22262e';
+      g.fillStyle = pal.mortar;
       g.fillRect(0, 15, 32, 2);
       g.fillRect(15, 0, 2, 16);
       g.fillRect(10, 16, 2, 16);
     });
 
+    // Sòl d'habitacions interiors
     atlas[CELL.CASTLE_FLOOR] = make((g) => {
-      g.fillStyle = '#252730';
+      g.fillStyle = pal.roomA;
       g.fillRect(0, 0, 32, 32);
-      g.fillStyle = '#2d303b';
+      g.fillStyle = pal.roomB;
       g.fillRect(1, 1, 30, 30);
-      g.fillStyle = '#343846';
+      g.fillStyle = pal.roomAccent;
       g.fillRect(2, 2, 12, 12);
       g.fillRect(18, 18, 12, 12);
     });
 
+    // Catifa cerimonial
     atlas[CELL.RED_CARPET] = make((g) => {
-      g.fillStyle = '#691922';
+      g.fillStyle = pal.carpetMain;
       g.fillRect(0, 0, 32, 32);
-      g.fillStyle = '#821f2b';
-      g.fillRect(3, 0, 26, 32);
-      g.fillStyle = '#d4a017';
+      g.fillStyle = pal.carpetTrim;
       g.fillRect(2, 0, 2, 32);
       g.fillRect(28, 0, 2, 32);
     });
 
+    // Mur indestructible adaptat al bioma
     atlas[CELL.STEEL] = make((g) => {
-      g.fillStyle = '#3f4756';
+      g.fillStyle = pal.wallTop;
       g.fillRect(0, 0, 32, 24);
+      g.fillStyle = pal.wallMid;
       g.fillRect(2, 2, 28, 19);
-      g.fillStyle = '#525c6e';
-      g.fillRect(2, 2, 28, 19);
-      g.fillStyle = '#232832';
+      g.fillStyle = pal.wallFace;
       g.fillRect(0, 24, 32, 8);
-      g.fillStyle = '#94a3b8';
+      g.fillStyle = 'rgba(255,255,255,0.28)';
       g.fillRect(4, 4, 2, 2);
       g.fillRect(26, 4, 2, 2);
       g.fillRect(4, 17, 2, 2);
       g.fillRect(26, 17, 2, 2);
     });
 
+    // Mur destructible esquerdat
     atlas[CELL.BRICK] = make((g) => {
-      g.fillStyle = '#7c2d1f';
+      g.fillStyle = pal.brickBase;
       g.fillRect(0, 0, 32, 25);
-      g.fillStyle = '#9e3b28';
+      g.fillStyle = pal.brickLight;
       for (let r = 0; r < 4; r++) {
         const y = r * 6;
         const off = (r % 2) * 8;
         for (let c = -1; c < 3; c++) g.fillRect(c * 16 + off + 1, y + 1, 14, 4);
       }
-      g.fillStyle = '#4c1b12';
+      g.fillStyle = pal.brickFace;
       g.fillRect(0, 25, 32, 7);
-      g.fillStyle = '#2a0e09';
+      g.fillStyle = '#1c0a05';
       g.fillRect(14, 6, 2, 6);
       g.fillRect(16, 11, 3, 5);
       g.fillRect(13, 15, 3, 4);
     });
 
+    // Prestatgeria de biblioteca
+    atlas[CELL.BOOKSHELF] = make((g) => {
+      g.fillStyle = '#451a03';
+      g.fillRect(1, 1, 30, 29);
+      g.fillStyle = '#78350f';
+      g.fillRect(3, 3, 26, 23);
+      const bookCols = ['#ef4444', '#3b82f6', '#eab308', '#22c55e', '#a855f7'];
+      for (let row = 0; row < 2; row++) {
+        const sy = 5 + row * 10;
+        g.fillStyle = '#291002';
+        g.fillRect(4, sy + 7, 24, 2);
+        for (let bx = 5; bx < 26; bx += 4) {
+          g.fillStyle = bookCols[(bx + row) % bookCols.length];
+          g.fillRect(bx, sy, 3, 7);
+        }
+      }
+    });
+
+    // Caixa de fusta
     atlas[CELL.CRATE] = make((g) => {
-      g.fillStyle = '#252730';
-      g.fillRect(0, 0, 32, 32);
       g.fillStyle = '#78471e';
       g.fillRect(3, 2, 26, 26);
       g.fillStyle = '#9a5b25';
@@ -120,9 +149,8 @@ export class InfiltrationRenderer {
       for (let i = 0; i < 16; i += 2) g.fillRect(7 + i, 6 + i, 3, 2);
     });
 
+    // Sacs terrers
     atlas[CELL.LOW_COVER] = make((g) => {
-      g.fillStyle = '#2b303a';
-      g.fillRect(0, 0, 32, 32);
       g.fillStyle = '#57533b';
       g.fillRect(2, 7, 13, 8);
       g.fillRect(16, 7, 14, 8);
@@ -133,49 +161,43 @@ export class InfiltrationRenderer {
       g.fillRect(8, 16, 16, 6);
     });
 
+    // Runa
     atlas[CELL.RUBBLE] = make((g) => {
-      g.fillStyle = '#252730';
+      g.fillStyle = pal.corridorA;
       g.fillRect(0, 0, 32, 32);
-      g.fillStyle = '#5c281e';
+      g.fillStyle = pal.brickBase;
       g.fillRect(5, 7, 6, 5);
       g.fillRect(18, 12, 7, 6);
       g.fillRect(9, 20, 8, 5);
-      g.fillStyle = '#475569';
+      g.fillStyle = pal.wallMid;
       g.fillRect(14, 6, 4, 4);
       g.fillRect(21, 22, 5, 4);
     });
 
-    // Porta blindada de sector tancada
     atlas[CELL.DOOR] = make((g) => {
       g.fillStyle = '#1e293b';
       g.fillRect(0, 0, 32, 32);
       g.fillStyle = '#334155';
       g.fillRect(0, 3, 32, 22);
-      // Franges grogues/negres de seguretat
       g.fillStyle = '#eab308';
       for (let x = 2; x < 30; x += 8) g.fillRect(x, 4, 4, 4);
-      //Forrellat central vermell
       g.fillStyle = '#0f172a';
       g.fillRect(0, 25, 32, 7);
       g.fillStyle = '#ef4444';
       g.fillRect(12, 12, 8, 6);
     });
 
-    // Llindar de porta oberta
     atlas[CELL.DOOR_OPEN] = make((g) => {
-      g.fillStyle = '#262b36';
+      g.fillStyle = pal.corridorA;
       g.fillRect(0, 0, 32, 32);
-      g.fillStyle = '#3f4756';
+      g.fillStyle = pal.wallTop;
       g.fillRect(0, 0, 4, 32);
       g.fillRect(28, 0, 4, 32);
       g.fillStyle = '#22c55e';
       g.fillRect(13, 14, 6, 3);
     });
 
-    // Barril explosiu vermell
     atlas[CELL.BARREL] = make((g) => {
-      g.fillStyle = '#2b303a';
-      g.fillRect(0, 0, 32, 32);
       g.fillStyle = 'rgba(0,0,0,0.4)';
       g.beginPath();
       g.arc(16, 20, 10, 0, Math.PI * 2);
@@ -190,15 +212,18 @@ export class InfiltrationRenderer {
       g.fillRect(11, 8, 4, 3);
     });
 
+    this.atlasCache.set(b.id, atlas);
     return atlas;
   }
 
   render(engine) {
     const ctx = this.ctx;
     const { level, camera } = engine;
+    const biome = level.biome || BIOMES[0];
+    const tileAtlas = this._getBiomeAtlas(biome);
     const localPlayer = engine.player;
 
-    ctx.fillStyle = '#0f131a';
+    ctx.fillStyle = biome.palette.bg;
     ctx.fillRect(0, 0, VIEW_W, VIEW_H);
 
     const shakeX = camera.shake > 0 ? (Math.random() - 0.5) * camera.shake * 2 : 0;
@@ -220,31 +245,65 @@ export class InfiltrationRenderer {
         const x = c * TILE_SIZE;
         const y = r * TILE_SIZE;
 
-        if (cell === CELL.BUSH || cell === CELL.EAGLE_CORE || cell === CELL.BARREL || cell === CELL.CRATE || cell === CELL.LOW_COVER) {
-          const base = this.tileAtlas[level.floorUnder[r][c]] || this.tileAtlas[CELL.STONE_FLOOR];
+        if (
+          cell === CELL.BUSH || cell === CELL.EAGLE_CORE || cell === CELL.BARREL ||
+          cell === CELL.CRATE || cell === CELL.LOW_COVER || cell === CELL.BOOKSHELF
+        ) {
+          const base = tileAtlas[level.floorUnder[r][c]] || tileAtlas[CELL.STONE_FLOOR];
           ctx.drawImage(base, x, y);
         }
         if (cell !== CELL.BUSH && cell !== CELL.EAGLE_CORE) {
-          const tileImg = this.tileAtlas[cell] || this.tileAtlas[CELL.STONE_FLOOR];
+          const tileImg = tileAtlas[cell] || tileAtlas[CELL.STONE_FLOOR];
           ctx.drawImage(tileImg, x, y);
         }
 
         if (cell === CELL.BRICK && level.hpGrid[r][c] > 0 && level.hpGrid[r][c] < 95) {
-          ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
           ctx.fillRect(x + 6, y + 6, 20, 14);
         }
       }
     }
 
-    // Nucli de l'Àguila
+    // Rails metàl·lics de les càmeres mòbils horitzontals i verticals
+    for (const e of engine.enemies) {
+      if (e.kind === ENEMY_KIND.CAM_RAIL_H && typeof e.railMin === 'number') {
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(e.railMin, e.y);
+        ctx.lineTo(e.railMax, e.y);
+        ctx.stroke();
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(e.railMin - 3, e.y - 3, 6, 6);
+        ctx.fillRect(e.railMax - 3, e.y - 3, 6, 6);
+      } else if (e.kind === ENEMY_KIND.CAM_RAIL_V && typeof e.railMin === 'number') {
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(e.x, e.railMin);
+        ctx.lineTo(e.x, e.railMax);
+        ctx.stroke();
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(e.x - 3, e.railMin - 3, 6, 6);
+        ctx.fillRect(e.x - 3, e.railMax - 3, 6, 6);
+      }
+    }
+
     this._drawEagleCore(ctx, level.eagleCore, engine.frame);
+
+    // Mobiliari, decoració i objectes interactius (armaris, escriptoris, ràdios, plantes, estàtues...)
+    for (const pr of level.props) {
+      if (pr.hp <= 0) continue;
+      if (pr.x < camX - 40 || pr.x > camX + VIEW_W + 40 || pr.y < camY - 40 || pr.y > camY + VIEW_H + 40) continue;
+      const someoneHiding = engine.players.some((op) => op.hiddenInPropId === pr.id);
+      this._drawProp(ctx, pr, pr === engine.nearbyProp, someoneHiding, engine.frame);
+    }
 
     // Interruptors de porta
     for (const sw of level.switches) {
       this._drawSwitch(ctx, sw, sw === engine.nearbySwitch, engine.frame);
     }
 
-    // Indicador sobre porta tancada propera
     if (engine.nearbyDoor && !engine.nearbyDoor.open) {
       const d = engine.nearbyDoor;
       ctx.font = 'bold 8px monospace';
@@ -259,17 +318,15 @@ export class InfiltrationRenderer {
       );
     }
 
-    // Cofres i Armaris
     for (const box of level.lootContainers) {
       this._drawLootContainer(ctx, box, box === engine.nearbyLoot, engine.frame);
     }
 
-    // Pickups al terra (farmacioles, munició, targetes d'oficial...)
     for (const pk of level.pickups) {
       this._drawPickup(ctx, pk, engine.frame);
     }
 
-    // Cons de visió i barreres làser
+    // Cons de visió i làsers
     for (const e of engine.enemies) {
       if (e.kind === ENEMY_KIND.LASER) {
         this._drawLaserBarrier(ctx, e, engine.frame);
@@ -278,7 +335,6 @@ export class InfiltrationRenderer {
       }
     }
 
-    // Esteles del Dash
     for (const ai of engine.afterimages) {
       ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
       ctx.beginPath();
@@ -286,14 +342,13 @@ export class InfiltrationRenderer {
       ctx.fill();
     }
 
-    // Gadgets llançats
     for (const g of engine.thrownGadgets) {
       this._drawThrownGadget(ctx, g, engine.frame);
     }
 
-    // Operatius de l'esquadra
     const multiSquad = engine.players.length > 1;
     for (const op of engine.players) {
+      if (op.hiddenInPropId) continue;
       this._drawOperative(
         ctx,
         op,
@@ -304,22 +359,20 @@ export class InfiltrationRenderer {
       );
     }
 
-    // Enemics (15 tipus)
     for (const e of engine.enemies) {
       if (e.kind === ENEMY_KIND.LASER) continue;
-      this._drawEnemy(ctx, e, localPlayer, engine.frame);
+      this._drawEnemy(ctx, e, engine.frame);
     }
 
-    // Arbustos de sigil
+    // Vegetació del bioma que camufla
     for (let r = r0; r <= r1; r++) {
       for (let c = c0; c <= c1; c++) {
         if (level.grid[r][c] === CELL.BUSH) {
-          this._drawBushCanopy(ctx, c * TILE_SIZE, r * TILE_SIZE);
+          this._drawBushCanopy(ctx, c * TILE_SIZE, r * TILE_SIZE, biome);
         }
       }
     }
 
-    // Núvols de fum tàctic
     for (const sm of level.smokes) {
       const fade = Math.min(1, sm.life / 90);
       const grad = ctx.createRadialGradient(sm.x, sm.y, 8, sm.x, sm.y, sm.r);
@@ -332,7 +385,6 @@ export class InfiltrationRenderer {
       ctx.fill();
     }
 
-    // Traçadores, flames i coets
     for (const tr of engine.tracers) {
       ctx.strokeStyle = tr.color;
       ctx.globalAlpha = Math.min(1, tr.life / 5);
@@ -392,19 +444,158 @@ export class InfiltrationRenderer {
       ctx.fillText(ft.text, Math.round(ft.x), Math.round(ft.y));
     }
 
-    if (engine.mouse.active && engine.state === GAME_STATE.PLAYING && localPlayer) {
-      this._drawCrosshair(
-        ctx,
-        engine.mouse.worldX,
-        engine.mouse.worldY,
-        localPlayer.reloadTimer > 0
-      );
-    }
-
     ctx.restore();
 
+    // Efecte climàtic subtil del bioma (neu, tempesta de sorra, espores de jungla, fulles, cendra)
+    this._drawWeather(ctx, biome, engine.frame);
     this._drawScreenOverlays(ctx, engine);
     this._drawMinimap(ctx, engine);
+  }
+
+  _drawProp(ctx, pr, isNearby, someoneHiding, frame) {
+    const x = Math.round(pr.x);
+    const y = Math.round(pr.y);
+
+    switch (pr.type) {
+      case 'WARDROBE':
+        // Armari roure / taquilla on amagar-se
+        ctx.fillStyle = '#451a03';
+        ctx.fillRect(x - 11, y - 10, 22, 20);
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(x - 9, y - 8, 8, 16);
+        ctx.fillRect(x + 1, y - 8, 8, 16);
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillRect(x - 2, y - 1, 1, 3);
+        ctx.fillRect(x + 1, y - 1, 1, 3);
+        if (someoneHiding) {
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(x - 12, y - 11, 24, 22);
+        }
+        break;
+
+      case 'DESK':
+        // Escriptori d'oficial amb documents i llum
+        ctx.fillStyle = '#5c3515';
+        ctx.fillRect(x - 12, y - 8, 24, 16);
+        ctx.fillStyle = '#78471e';
+        ctx.fillRect(x - 10, y - 6, 20, 12);
+        if (!pr.used) {
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillRect(x - 6, y - 3, 7, 6);
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect(x + 4, y - 4, 4, 4);
+        }
+        break;
+
+      case 'RADIO':
+        // Consola de ràdio militar
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(x - 11, y - 9, 22, 18);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(x - 8, y - 6, 10, 8);
+        ctx.fillStyle = pr.used ? '#64748b' : (frame >> 3) % 2 === 0 ? '#4ade80' : '#facc15';
+        ctx.fillRect(x + 4, y - 5, 4, 4);
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x + 7, y - 9);
+        ctx.lineTo(x + 10, y - 16);
+        ctx.stroke();
+        break;
+
+      case 'BREAKER':
+        // Quadre elèctric del sector
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(x - 8, y - 9, 16, 18);
+        ctx.strokeStyle = pr.used ? '#475569' : '#38bdf8';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(x - 8, y - 9, 16, 18);
+        ctx.fillStyle = pr.used ? '#475569' : '#facc15';
+        ctx.fillRect(x - 2, y - 4, 4, 8);
+        break;
+
+      case 'PLANT':
+        // Test de terracota amb planta frondosa
+        ctx.fillStyle = '#9a3412';
+        ctx.beginPath();
+        ctx.arc(x, y + 2, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#15803d';
+        ctx.beginPath();
+        ctx.arc(x - 4, y - 2, 5, 0, Math.PI * 2);
+        ctx.arc(x + 4, y - 2, 5, 0, Math.PI * 2);
+        ctx.arc(x, y - 5, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#4ade80';
+        ctx.fillRect(x - 2, y - 5, 3, 3);
+        break;
+
+      case 'TABLE':
+        ctx.fillStyle = '#5c3515';
+        ctx.fillRect(x - 13, y - 9, 26, 18);
+        ctx.fillStyle = '#854d27';
+        ctx.fillRect(x - 11, y - 7, 22, 14);
+        break;
+
+      case 'BUNK':
+        // Llitera de caserna
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(x - 12, y - 8, 24, 16);
+        ctx.fillStyle = '#365314';
+        ctx.fillRect(x - 10, y - 6, 15, 12);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(x + 5, y - 5, 5, 10);
+        break;
+
+      case 'STATUE':
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(x - 10, y - 10, 20, 20);
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(x - 7, y - 7, 14, 14);
+        ctx.fillStyle = pr.used ? '#64748b' : '#cbd5e1';
+        ctx.beginPath();
+        ctx.arc(x, y - 1, 5, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+    }
+
+    if (isNearby) {
+      const label = someoneHiding
+        ? '[E] SORTIR DE L\'ARMARI'
+        : PROP_TYPES[pr.type]?.prompt || '[E] INTERACTUAR';
+      if (label) {
+        ctx.font = 'bold 8px monospace';
+        ctx.textAlign = 'center';
+        const w = Math.max(96, label.length * 5.4);
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+        ctx.fillRect(x - w / 2, y - 24, w, 12);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillText(label, x, y - 15);
+      }
+    }
+  }
+
+  _drawWeather(ctx, biome, frame) {
+    ctx.fillStyle = biome.weatherColor || 'rgba(255,255,255,0.3)';
+    const count = biome.weather === 'snow' ? 38 : biome.weather === 'sand' ? 34 : 20;
+    for (let i = 0; i < count; i++) {
+      let wx;
+      let wy;
+      if (biome.weather === 'sand') {
+        wx = ((i * 73 + frame * 3.8) % (VIEW_W + 20)) - 10;
+        wy = (i * 47 + Math.sin(frame * 0.04 + i) * 14 + VIEW_H) % VIEW_H;
+        ctx.fillRect(wx, wy, 5, 1.5);
+      } else if (biome.weather === 'snow') {
+        wx = (i * 61 + Math.sin(frame * 0.02 + i) * 18 + VIEW_W) % VIEW_W;
+        wy = (i * 53 + frame * 1.1) % VIEW_H;
+        ctx.fillRect(wx, wy, 2.2, 2.2);
+      } else {
+        wx = (i * 83 + Math.sin(frame * 0.03 + i) * 24 + VIEW_W) % VIEW_W;
+        wy = (i * 59 + frame * 0.55) % VIEW_H;
+        ctx.fillRect(wx, wy, 2, 2);
+      }
+    }
   }
 
   _drawSwitch(ctx, sw, isNearby, frame) {
@@ -446,7 +637,6 @@ export class InfiltrationRenderer {
   }
 
   _drawLaserBarrier(ctx, e, frame) {
-    // Emissor a la paret
     ctx.fillStyle = '#334155';
     ctx.fillRect(Math.round(e.x) - 5, Math.round(e.y) - 5, 10, 10);
     ctx.fillStyle = e.empTimer > 0 ? '#38bdf8' : '#ef4444';
@@ -474,8 +664,11 @@ export class InfiltrationRenderer {
     } else if (isSusp) {
       grad.addColorStop(0, 'rgba(250, 204, 21, 0.36)');
       grad.addColorStop(1, 'rgba(250, 204, 21, 0.03)');
-    } else if (e.kind === ENEMY_KIND.CAMERA || e.kind === ENEMY_KIND.TURRET) {
-      grad.addColorStop(0, 'rgba(56, 189, 248, 0.25)');
+    } else if (e.kind === ENEMY_KIND.CAM_360) {
+      grad.addColorStop(0, 'rgba(168, 85, 247, 0.28)');
+      grad.addColorStop(1, 'rgba(168, 85, 247, 0.03)');
+    } else if (CAMERA_KINDS.has(e.kind) || e.kind === ENEMY_KIND.TURRET) {
+      grad.addColorStop(0, 'rgba(56, 189, 248, 0.26)');
       grad.addColorStop(1, 'rgba(56, 189, 248, 0.02)');
     } else if (e.kind === ENEMY_KIND.WATCHTOWER) {
       grad.addColorStop(0, 'rgba(253, 224, 71, 0.30)');
@@ -557,6 +750,15 @@ export class InfiltrationRenderer {
       ctx.strokeRect(x, y, 24, 20);
       ctx.fillStyle = box.opened ? '#64748b' : '#f8fafc';
       ctx.fillRect(x + 10, y + 4, 4, 12);
+    } else if (def.kind === 'relic') {
+      // Càpsula d'Habilitat Especial
+      ctx.fillStyle = box.opened ? '#334155' : '#3b0764';
+      ctx.fillRect(x + 1, y + 1, 22, 18);
+      ctx.strokeStyle = box.opened ? '#475569' : '#e879f9';
+      ctx.lineWidth = 1.8;
+      ctx.strokeRect(x + 1, y + 1, 22, 18);
+      ctx.fillStyle = box.opened ? '#64748b' : '#fdf4ff';
+      ctx.fillRect(x + 9, y + 7, 6, 6);
     } else {
       ctx.fillStyle = box.opened ? '#3f3f46' : '#422006';
       ctx.fillRect(x, y + 2, 24, 16);
@@ -574,9 +776,9 @@ export class InfiltrationRenderer {
       ctx.font = 'bold 8px monospace';
       ctx.textAlign = 'center';
       ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-      ctx.fillRect(box.x - 54, y - 18, 108, 12);
-      ctx.fillStyle = '#facc15';
-      ctx.fillText('[E] OBRIR SUBMINISTRAMENT', box.x, y - 9);
+      ctx.fillRect(box.x - 58, y - 18, 116, 12);
+      ctx.fillStyle = def.color;
+      ctx.fillText(def.kind === 'relic' ? '[E] ADQUIRIR HABILITAT' : '[E] OBRIR SUBMINISTRAMENT', box.x, y - 9);
     }
   }
 
@@ -587,12 +789,15 @@ export class InfiltrationRenderer {
     ctx.save();
     ctx.translate(x, y);
 
+    if (p.cloaked) ctx.globalAlpha = 0.48;
+
     ctx.fillStyle = 'rgba(0,0,0,0.45)';
     ctx.beginPath();
     ctx.arc(0, 3, 10, 0, Math.PI * 2);
     ctx.fill();
 
     if (p.downed) {
+      ctx.globalAlpha = 1;
       ctx.strokeStyle = '#ef4444';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
@@ -616,8 +821,8 @@ export class InfiltrationRenderer {
       return;
     }
 
-    if (p.inBush) {
-      ctx.strokeStyle = '#4ade80';
+    if (p.inBush || p.cloaked) {
+      ctx.strokeStyle = p.cloaked ? '#2dd4bf' : '#4ade80';
       ctx.lineWidth = 1.5;
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
@@ -627,6 +832,20 @@ export class InfiltrationRenderer {
     }
 
     ctx.rotate(p.aimAngle);
+
+    // Línia guia de punteria per jugar còmodament amb teclat sense ratolí!
+    if (isLocal) {
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.42)';
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(18, 2);
+      ctx.lineTo(74, 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.78)';
+      ctx.fillRect(74, 0.5, 3, 3);
+    }
 
     ctx.fillStyle = '#2b3a22';
     ctx.fillRect(-7, -8, 14, 16);
@@ -662,14 +881,50 @@ export class InfiltrationRenderer {
     }
   }
 
-  _drawEnemy(ctx, e, localPlayer, frame) {
+  _drawEnemy(ctx, e, frame) {
     const x = Math.round(e.x);
     const y = Math.round(e.y);
 
     ctx.save();
     ctx.translate(x, y);
 
-    if (e.kind === ENEMY_KIND.CAMERA) {
+    if (e.kind === ENEMY_KIND.CAM_360) {
+      // Càmera Dom 360° omnidireccional
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.arc(0, 0, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = e.empTimer > 0 ? '#38bdf8' : e.domeActive === false ? '#f59e0b' : '#a855f7';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = e.empTimer > 0 ? '#38bdf8' : e.domeActive === false ? '#fbbf24' : '#e879f9';
+      ctx.beginPath();
+      ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else if (e.kind === ENEMY_KIND.CAM_ROT360) {
+      // Càmera Far Rotatòria 360°
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.arc(0, 0, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.rotate(e.facing);
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(-4, -4, 12, 8);
+      ctx.fillStyle = e.empTimer > 0 ? '#38bdf8' : '#38bdf8';
+      ctx.fillRect(6, -2, 3, 4);
+      ctx.restore();
+    } else if (e.kind === ENEMY_KIND.CAM_RAIL_H || e.kind === ENEMY_KIND.CAM_RAIL_V) {
+      // Carro motoritzat sobre rail + càmera
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(-7, -7, 14, 14);
+      ctx.rotate(e.facing);
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(-5, -4, 12, 8);
+      ctx.fillStyle = e.empTimer > 0 ? '#38bdf8' : e.suspicion > 0.3 ? '#ef4444' : '#38bdf8';
+      ctx.fillRect(5, -2, 4, 4);
+      ctx.restore();
+    } else if (e.kind === ENEMY_KIND.CAMERA) {
       ctx.rotate(e.facing);
       ctx.fillStyle = '#334155';
       ctx.fillRect(-6, -5, 13, 10);
@@ -690,7 +945,6 @@ export class InfiltrationRenderer {
       ctx.fillRect(5, 2, 13, 3);
       ctx.restore();
     } else if (e.kind === ENEMY_KIND.WATCHTOWER) {
-      // Torre de vigilància elevada de fusta i acer amb focus
       ctx.fillStyle = '#422006';
       ctx.fillRect(-16, -16, 32, 32);
       ctx.strokeStyle = '#78350f';
@@ -705,7 +959,6 @@ export class InfiltrationRenderer {
       ctx.fillRect(6, 1, 14, 3);
       ctx.restore();
     } else if (e.kind === ENEMY_KIND.MG_NEST) {
-      // Niu de metralladora MG-42
       ctx.rotate(e.facing);
       ctx.fillStyle = '#57533b';
       ctx.beginPath();
@@ -741,7 +994,6 @@ export class InfiltrationRenderer {
       ctx.fillRect(-2, -2, 4, 4);
       ctx.restore();
     } else if (e.kind === ENEMY_KIND.DOG) {
-      // Gos pastor alemany d'atac
       ctx.rotate(e.facing);
       ctx.fillStyle = 'rgba(0,0,0,0.35)';
       ctx.fillRect(-8, -4, 16, 8);
@@ -749,7 +1001,6 @@ export class InfiltrationRenderer {
       ctx.fillRect(-9, -4, 15, 8);
       ctx.fillStyle = '#1c1917';
       ctx.fillRect(-5, -3, 8, 6);
-      // Cap i orelles punxegudes
       ctx.fillStyle = '#92400e';
       ctx.fillRect(5, -3, 6, 6);
       ctx.fillStyle = '#1c1917';
@@ -757,7 +1008,6 @@ export class InfiltrationRenderer {
       ctx.fillRect(4, 3, 3, 2);
       ctx.restore();
     } else {
-      // Soldats humans variats (PATROL, OFFICER, FLAMER, BAZOOKA, SNIPER, GRENADIER, ELITE, HEAVY)
       ctx.fillStyle = 'rgba(0,0,0,0.4)';
       ctx.beginPath();
       ctx.arc(0, 3, e.radius || 10, 0, Math.PI * 2);
@@ -765,7 +1015,6 @@ export class InfiltrationRenderer {
 
       ctx.rotate(e.facing);
 
-      // Motxilla de combustible per al Llançaflames
       if (e.kind === ENEMY_KIND.FLAMER) {
         ctx.fillStyle = '#dc2626';
         ctx.fillRect(-11, -6, 5, 12);
@@ -773,7 +1022,6 @@ export class InfiltrationRenderer {
         ctx.fillRect(-10, -2, 3, 4);
       }
 
-      // Color d'uniforme segons classe
       const coatColors = {
         PATROL: '#4b5563',
         OFFICER: '#18181b',
@@ -787,9 +1035,7 @@ export class InfiltrationRenderer {
       ctx.fillStyle = coatColors[e.kind] || '#4b5563';
       ctx.fillRect(-7, -8, 14, 16);
 
-      // Arma específica
       if (e.kind === ENEMY_KIND.BAZOOKA) {
-        // Tub Panzerschreck sobre l'espatlla
         ctx.fillStyle = '#65a30d';
         ctx.fillRect(-11, 3, 27, 4);
         ctx.fillStyle = '#d9f99d';
@@ -807,7 +1053,6 @@ export class InfiltrationRenderer {
         ctx.fillRect(4, 2, 12, 3);
       }
 
-      // Casc / Gorra d'oficial
       if (e.kind === ENEMY_KIND.OFFICER) {
         ctx.fillStyle = '#09090b';
         ctx.fillRect(-5, -5, 9, 10);
@@ -823,7 +1068,6 @@ export class InfiltrationRenderer {
         ctx.fillRect(-5, -5, 9, 10);
       }
 
-      // Escut balístic per a Escuders Pesants
       if (e.kind === ENEMY_KIND.HEAVY) {
         ctx.fillStyle = '#94a3b8';
         ctx.fillRect(8, -10, 4, 20);
@@ -833,7 +1077,6 @@ export class InfiltrationRenderer {
 
       ctx.restore();
 
-      // Línia d'advertència quan el Bazooka està fixant objectiu
       if (e.kind === ENEMY_KIND.BAZOOKA && e.aimTimer > 0) {
         ctx.strokeStyle = 'rgba(163, 230, 53, 0.75)';
         ctx.setLineDash([4, 4]);
@@ -846,12 +1089,14 @@ export class InfiltrationRenderer {
       }
     }
 
-    // Icones d'estat sobre l'enemic
     ctx.font = 'bold 10px monospace';
     ctx.textAlign = 'center';
     if (e.empTimer > 0) {
       ctx.fillStyle = '#38bdf8';
       ctx.fillText('⚡PEM', x, y - 16);
+    } else if (e.burnTimer > 0 && (frame >> 2) % 2 === 0) {
+      ctx.fillStyle = '#fb923c';
+      ctx.fillText('🔥', x, y - 16);
     } else if (e.aiState === 'ALERT' || e.suspicion >= 0.85) {
       ctx.fillStyle = '#ef4444';
       ctx.fillText('!', x, y - 16);
@@ -900,34 +1145,18 @@ export class InfiltrationRenderer {
     }
   }
 
-  _drawBushCanopy(ctx, x, y) {
-    ctx.fillStyle = 'rgba(20, 83, 45, 0.78)';
+  _drawBushCanopy(ctx, x, y, biome) {
+    const pal = biome.palette;
+    ctx.fillStyle = pal.bushMain;
     ctx.beginPath();
     ctx.arc(x + 10, y + 11, 9, 0, Math.PI * 2);
     ctx.arc(x + 22, y + 12, 8, 0, Math.PI * 2);
     ctx.arc(x + 16, y + 21, 9, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = 'rgba(34, 197, 94, 0.42)';
+    ctx.fillStyle = pal.bushHi;
     ctx.fillRect(x + 8, y + 8, 4, 3);
     ctx.fillRect(x + 19, y + 10, 4, 3);
     ctx.fillRect(x + 13, y + 18, 4, 3);
-  }
-
-  _drawCrosshair(ctx, wx, wy, reloading) {
-    const x = Math.round(wx);
-    const y = Math.round(wy);
-    ctx.strokeStyle = reloading ? '#94a3b8' : '#facc15';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(x - 8, y);
-    ctx.lineTo(x - 3, y);
-    ctx.moveTo(x + 3, y);
-    ctx.lineTo(x + 8, y);
-    ctx.moveTo(x, y - 8);
-    ctx.lineTo(x, y - 3);
-    ctx.moveTo(x, y + 3);
-    ctx.lineTo(x, y + 8);
-    ctx.stroke();
   }
 
   _drawScreenOverlays(ctx, engine) {
@@ -945,7 +1174,7 @@ export class InfiltrationRenderer {
       const sy = obj.y - engine.camera.y;
       if (sx < 16 || sx > VIEW_W - 16 || sy < 16 || sy > VIEW_H - 16) {
         const cy = Math.max(24, Math.min(VIEW_H - 24, sy));
-        const maxRight = cy < 135 ? VIEW_W - 135 : VIEW_W - 38;
+        const maxRight = cy < 138 ? VIEW_W - 140 : VIEW_W - 38;
         const cx = Math.max(38, Math.min(maxRight, sx));
         const distMeters = Math.round(Math.hypot(obj.x - p.x, obj.y - p.y) / 16);
         const icon = obj.type === 'door' ? '🚪' : '🦅';
@@ -963,13 +1192,13 @@ export class InfiltrationRenderer {
   }
 
   _drawMinimap(ctx, engine) {
-    const scale = Math.min(2.3, 112 / engine.level.rows);
+    const scale = Math.min(2.1, 114 / engine.level.rows);
     const mw = Math.round(engine.level.cols * scale);
     const mh = Math.round(engine.level.rows * scale);
     const ox = VIEW_W - mw - 10;
     const oy = 10;
 
-    ctx.fillStyle = 'rgba(9, 13, 22, 0.84)';
+    ctx.fillStyle = 'rgba(9, 13, 22, 0.86)';
     ctx.fillRect(ox - 3, oy - 3, mw + 6, mh + 6);
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
     ctx.lineWidth = 1;
@@ -978,11 +1207,13 @@ export class InfiltrationRenderer {
     for (let r = 0; r < engine.level.rows; r++) {
       for (let c = 0; c < engine.level.cols; c++) {
         const cell = engine.level.grid[r][c];
-        if (cell === CELL.STEEL) ctx.fillStyle = '#475569';
+        if (cell === CELL.STEEL) ctx.fillStyle = '#334155';
         else if (cell === CELL.BRICK) ctx.fillStyle = '#b9412c';
         else if (cell === CELL.DOOR) ctx.fillStyle = '#eab308';
         else if (cell === CELL.BUSH) ctx.fillStyle = '#15803d';
-        else continue;
+        else if (cell === CELL.STONE_FLOOR || cell === CELL.CASTLE_FLOOR || cell === CELL.RED_CARPET) {
+          ctx.fillStyle = '#0f172a';
+        } else continue;
         ctx.fillRect(ox + c * scale, oy + r * scale, Math.max(1, scale), Math.max(1, scale));
       }
     }
@@ -1013,14 +1244,15 @@ export class InfiltrationRenderer {
     ctx.fillStyle = '#ef4444';
     for (const e of engine.enemies) {
       if (
+        engine.level.mapRevealed ||
         (pRef && Math.hypot(e.x - pRef.x, e.y - pRef.y) < 280) ||
         e.aiState === 'ALERT'
       ) {
         ctx.fillRect(
           ox + (e.x / TILE_SIZE) * scale - 1,
           oy + (e.y / TILE_SIZE) * scale - 1,
-          2.2,
-          2.2
+          2.1,
+          2.1
         );
       }
     }

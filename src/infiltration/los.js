@@ -7,7 +7,8 @@ export function isCellOpaque(cell) {
     cell === CELL.BRICK ||
     cell === CELL.CRATE ||
     cell === CELL.EAGLE_CORE ||
-    cell === CELL.DOOR
+    cell === CELL.DOOR ||
+    cell === CELL.BOOKSHELF
   );
 }
 
@@ -20,7 +21,8 @@ export function isCellSolidGround(cell) {
     cell === CELL.LOW_COVER ||
     cell === CELL.EAGLE_CORE ||
     cell === CELL.DOOR ||
-    cell === CELL.BARREL
+    cell === CELL.BARREL ||
+    cell === CELL.BOOKSHELF
   );
 }
 
@@ -31,7 +33,8 @@ export function isCellSolidDrone(cell) {
     cell === CELL.BRICK ||
     cell === CELL.CRATE ||
     cell === CELL.EAGLE_CORE ||
-    cell === CELL.DOOR
+    cell === CELL.DOOR ||
+    cell === CELL.BOOKSHELF
   );
 }
 

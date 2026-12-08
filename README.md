@@ -1,18 +1,15 @@
-# Operació Àguila de Ferro — Campanya d'Infiltració Co-op Infinita
+# Operació Àguila de Ferro — Incursions Laberíntiques i Biomes Co-op Online
 
-Joc d'acció tàctica i infiltració cenital (*top-down*) amb estètica retro/pixel-art moderna, **nivells procedurals infinits amb portes de sector**, **15 tipus d'enemics**, **8 armes**, **4 gadgets** i mode **Multijugador Cooperatiu Online (1–4 jugadors)** via **WebRTC P2P (`PeerJS`)**, 100% estàtic i llest per a **GitHub Pages**.
+Joc d'acció tàctica i infiltració cenital (*top-down*) amb estètica retro/pixel-art moderna, **castells laberíntics procedurals infinits**, **7 biomes diferents**, **5 tipus de càmeres**, **mobiliari interactiu**, **10 habilitats especials** i mode **Multijugador Cooperatiu Online (1–4 jugadors)** via **WebRTC P2P (`PeerJS`)**, 100% amb teclat i llest per a **GitHub Pages**.
 
 ## Característiques Principals
 
-- **Nivells Procedurals Infinits amb Portes**: Cada nivell genera múltiples sectors fortificats separats per **portes blindades** que s'obren netejant els combatents del sector, activant l'**interruptor de control** o utilitzant una **targeta d'accés (`🔑`)** obtinguda d'un oficial.
-- **Arsenal Complet (8 Armes + 4 Gadgets)**:
-  - *Armes*: Luger Silenciada, Subfusell MP-40, Escopeta de Trinxera, Fusell Pesant FG-42, Kar98k amb mira perforant, Metralladora MG-42, Llançaflames *Flammenwerfer* i Bazooka *Panzerschreck*.
-  - *Gadgets*: Càrrega C4, Granada PEM, Granada de Fragmentació i Granada de Fum.
-- **15 Tipus d'Enemics i Defenses**: Càmeres de seguretat, barreres làser, torretes automàtiques, torres de guaita amb reflector, nius de metralladora MG-42, drons *Kugel*, gossos pastors d'atac, fusellers, oficials, soldats llançaflames, soldats amb bazooka, franctiradors amb làser, granaders, tropes d'assalt d'elit i escuders pesants.
-- **Multijugador Online P2P (1–4 Operatius)**: Connexió directa entre ordinadors diferents amb codi de sala de 5 lletres o enllaç d'invitació (`?room=XXXXX`), armes compartides per a l'esquadra i sistema de reanimació d'aliats caiguts (`[E]`).
-
-## Com activar GitHub Pages
-
-1. A GitHub (`https://github.com/gerardcallereus/battle`), ves a **Settings → Pages**.
-2. A **Source**, selecciona **Deploy from a branch** → branca `main` i carpeta `/ (root)` → **Save**.
-3. Obre la URL publicada i crea una sala online o juga en solitari!
+- **Controls 100% Teclat (Sense necessitar ratolí)**:
+  - `WASD`: Moure's en 8 direccions (amb gir automàtic i assistent subtil de punteria).
+  - `Fletxes ↑↓←→` (o `,` / `.`): Apuntar i girar independentment en 8 direccions mentre t'esmunys (*twin-stick* de teclat).
+  - `Z` / `J` / `Intro`: Disparar · `Espai` / `C`: Dash · `Shift`: Córrer · `G` / `X`: Gadget (`Q` canviar) · `E`: Interactuar.
+- **7 Biomes d'Incursió amb Clima Dinàmic**: *Bosc Negre*, *Fortalesa Glacial Àrtica (Neu)*, *Alcàsser de les Dunes (Desert)*, *Templo-Búnquer de la Selva/Jungla*, *Niu de l'Àguila Alpí (Muntanyes)*, *Ciutadella de Terra i Trinxeres* i *Castell Imperial*.
+- **Castells Tipus Laberint amb Passadissos i Habitacions**: Corredors interconnectats i sales temàtiques (*Despatxos, Biblioteques, Casernes, Sales de Ràdio, Jardins Hivernacle, Menjadors i Armeries Secretes*).
+- **Mobiliari i Objectes Interactius (`[E]`)**: Armaris roure per **amagar-se** dins, escriptoris amb plànols i targetes, **emissores de ràdio** per cancel·lar l'alarma, **quadres elèctrics** per apagar les càmeres del sector, prestatgeries destructibles, plantes, estàtues i lliteres.
+- **5 Tipus de Càmeres de Seguretat**: Con oscil·lant, **Dom 360°** pulsant, **Far rotatori 360°** continu, **Càmera sobre rail horitzontal (↔️)** i **Càmera sobre rail vertical (↕️)**.
+- **10 Habilitats Especials**: *Botes de Vellut*, *Capa Camaleó*, *Sèrum Vampíric*, *Dash Tesla PEM*, *Escut Cinètic*, *Munició Incendiària*, *Visor Perforant*, *Reflexos Cronos*, *Imant Tàctic* i *Kit Sabotejador*.

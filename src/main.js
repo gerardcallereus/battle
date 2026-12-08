@@ -1,8 +1,28 @@
 import { sfx } from './infiltration/audio.js';
-import { ALERT_STATE, VIEW_H, VIEW_W } from './infiltration/config.js';
+import { ABILITIES, ALERT_STATE, BIOMES, VIEW_H, VIEW_W } from './infiltration/config.js';
 import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js';
 import { NetworkRoomManager } from './infiltration/network.js';
 import { InfiltrationRenderer } from './infiltration/renderer.js';
+
+const BIOME_ICONS = {
+  FOREST: '🌲',
+  SNOW: '❄️',
+  DESERT: '🏜️',
+  JUNGLE: '🌴',
+  MOUNTAIN: '⛰️',
+  EARTH: '🟤',
+  CASTLE: '🏰',
+};
+
+const BIOME_SHORT = {
+  FOREST: 'Bosc Negre',
+  SNOW: 'Glacial',
+  DESERT: 'Desert',
+  JUNGLE: 'Selva',
+  MOUNTAIN: 'Muntanya',
+  EARTH: 'Trinxeres',
+  CASTLE: 'Imperial',
+};
 
 const canvas = document.getElementById('gameCanvas');
 const levelPill = document.getElementById('levelPill');
@@ -13,6 +33,7 @@ const coreBar = document.getElementById('coreBar');
 const hpBar = document.getElementById('hpBar');
 const armorBar = document.getElementById('armorBar');
 const stamBar = document.getElementById('stamBar');
+const abilityStrip = document.getElementById('abilityStrip');
 const weaponName = document.getElementById('weaponName');
 const weaponAmmo = document.getElementById('weaponAmmo');
 
@@ -48,6 +69,7 @@ const clientWaitMsg = document.getElementById('clientWaitMsg');
 const pauseModal = document.getElementById('pauseModal');
 const levelClearModal = document.getElementById('levelClearModal');
 const clearTitle = document.getElementById('clearTitle');
+const clearNextBiome = document.getElementById('clearNextBiome');
 const clearStats = document.getElementById('clearStats');
 const nextLevelBtn = document.getElementById('nextLevelBtn');
 
@@ -59,6 +81,7 @@ const replayLoseBtn = document.getElementById('replayLoseBtn');
 const renderer = new InfiltrationRenderer(canvas);
 let net = null;
 let needFullHistoryBroadcast = false;
+let renderedAbilitiesKey = '';
 
 function setNetMessage(msg, isError = false) {
   netStatusMsg.textContent = msg;
@@ -101,20 +124,23 @@ const uiCallbacks = {
 
     if (eng.state === GAME_STATE.LEVEL_CLEAR) {
       const secs = (eng.levelFrames / 60).toFixed(1);
-      clearTitle.innerHTML = `NIVELL ${eng.depth} <span>COMPLETAT!</span>`;
+      const nextSeed = eng.levelSeedFor(eng.depth + 1);
+      const nextBiome = BIOMES[((nextSeed % BIOMES.length) + eng.depth) % BIOMES.length];
+      clearTitle.innerHTML = `INCURSIÓ ${eng.depth} <span>COMPLETADA!</span>`;
+      clearNextBiome.textContent = `Següent destí: ${BIOME_ICONS[nextBiome.id] || '🏰'} ${nextBiome.name} (${nextBiome.subtitle})`;
       clearStats.innerHTML = `
-        <div>⏱️ Temps d'aquest nivell: <strong>${secs}s</strong></div>
-        <div>⚔️ Enemics abatuts (Nivell / Total): <strong>${eng.levelKills} / ${eng.totalKills}</strong></div>
-        <div>📦 Cofres i armaris oberts: <strong>${eng.levelSecrets} / ${eng.level.lootContainers.length}</strong></div>
-        <div>🚪 Sectors superats: <strong>${eng.level.numSectors}</strong></div>
+        <div>⏱️ Temps d'aquesta fortalesa: <strong>${secs}s</strong></div>
+        <div>⚔️ Amenaces abatudes (Nivell / Total): <strong>${eng.levelKills} / ${eng.totalKills}</strong></div>
+        <div>📦 Subministraments i secrets: <strong>${eng.levelSecrets}</strong></div>
+        <div>🚪 Sectors laberíntics superats: <strong>${eng.level.numSectors}</strong></div>
       `;
       nextLevelBtn.classList.toggle('hidden', Boolean(net && net.isClient));
     } else if (eng.state === GAME_STATE.DEFEAT) {
       const totalSecs = (eng.totalFrames / 60).toFixed(1);
       defeatStats.innerHTML = `
-        <div>🏰 Nivell màxim assolit: <strong>NIVELL ${eng.depth}</strong></div>
+        <div>🏰 Incursió màxima assolida: <strong>NIVELL ${eng.depth} (${eng.level.biome?.name || ''})</strong></div>
         <div>⚔️ Total amenaces neutralitzades: <strong>${eng.totalKills}</strong></div>
-        <div>📦 Total subministraments oberts: <strong>${eng.totalSecrets}</strong></div>
+        <div>📦 Total secrets i mobiliari registrat: <strong>${eng.totalSecrets}</strong></div>
         <div>⏱️ Temps total de campanya: <strong>${totalSecs}s</strong></div>
       `;
       replayLoseBtn.classList.toggle('hidden', Boolean(net && net.isClient));
@@ -126,8 +152,9 @@ const uiCallbacks = {
     const p = eng.player;
     if (!p) return;
     const core = eng.level.eagleCore;
-
-    levelPill.textContent = `🏰 NIVELL ${eng.depth}`;
+    const bId = eng.level.biomeId || 'CASTLE';
+    levelPill.textContent = `${BIOME_ICONS[bId] || '🏰'} N${eng.depth} · ${BIOME_SHORT[bId] || 'Castell'}`;
+    levelPill.title = eng.level.name;
     cntKeys.textContent = String(eng.keycards ?? 0);
 
     alertBadge.classList.remove('hidden-state', 'suspicious-state', 'alarm-state');
@@ -143,15 +170,35 @@ const uiCallbacks = {
       alertBadge.classList.add('hidden-state');
       alertBadge.textContent = p.downed
         ? '➕ FERIT (AJUDA)'
-        : p.inBush
-          ? '🌿 CAMUFLAT'
-          : '🟢 OCULT (SIGIL)';
+        : p.hiddenInPropId
+          ? '🗄️ AMAGAT ARMARI'
+          : p.cloaked
+            ? '🧥 CAMALEÓ ACTIU'
+            : p.inBush
+              ? '🌿 CAMUFLAT'
+              : '🟢 OCULT (SIGIL)';
     }
 
     coreBar.style.width = `${Math.max(0, (core.hp / core.maxHp) * 100)}%`;
     hpBar.style.width = `${Math.max(0, (p.hp / p.maxHp) * 100)}%`;
     armorBar.style.width = `${Math.max(0, (p.armor / p.maxArmor) * 100)}%`;
     stamBar.style.width = `${Math.max(0, (p.stamina / p.maxStamina) * 100)}%`;
+
+    // Tira d'habilitats especials actives
+    const abKey = (p.abilities || []).join(',');
+    if (abKey !== renderedAbilitiesKey) {
+      renderedAbilitiesKey = abKey;
+      abilityStrip.innerHTML = '';
+      for (const id of p.abilities || []) {
+        const def = ABILITIES[id];
+        if (!def) continue;
+        const span = document.createElement('span');
+        span.className = 'ability-badge';
+        span.textContent = def.icon;
+        span.title = `${def.name}: ${def.desc}`;
+        abilityStrip.appendChild(span);
+      }
+    }
 
     const wpn = eng.currentWeapon;
     weaponName.textContent = wpn.shortName;
@@ -173,7 +220,7 @@ const uiCallbacks = {
 
     if (eng.state === GAME_STATE.LEVEL_CLEAR && (!net || !net.isClient)) {
       const sLeft = Math.ceil(eng.levelClearTimer / 60);
-      nextLevelBtn.textContent = `▶ AVANÇAR AL NIVELL ${eng.depth + 1} (${sLeft}s)`;
+      nextLevelBtn.textContent = `▶ AVANÇAR A INCURSIÓ ${eng.depth + 1} (${sLeft}s)`;
     }
   },
 };
@@ -252,6 +299,7 @@ if (invitedRoom) {
 
 // Botons del Menú i Lobby
 startSoloBtn.addEventListener('click', () => {
+  startSoloBtn.blur();
   sfx.ensure();
   net.disconnect();
   engine.isClientMode = false;
@@ -263,11 +311,13 @@ startSoloBtn.addEventListener('click', () => {
 });
 
 createRoomBtn.addEventListener('click', () => {
+  createRoomBtn.blur();
   sfx.ensure();
   net.createRoom(inputNick.value);
 });
 
 joinRoomBtn.addEventListener('click', () => {
+  joinRoomBtn.blur();
   sfx.ensure();
   net.joinRoom(inputRoomCode.value, inputNick.value);
 });
@@ -280,6 +330,7 @@ inputRoomCode.addEventListener('keydown', (e) => {
 });
 
 leaveLobbyBtn.addEventListener('click', () => {
+  leaveLobbyBtn.blur();
   net.disconnect();
   engine.isClientMode = false;
   engine.localSlot = 0;
@@ -291,6 +342,7 @@ leaveLobbyBtn.addEventListener('click', () => {
 
 hostStartBtn.addEventListener('click', () => {
   if (!net.isHost) return;
+  hostStartBtn.blur();
   sfx.ensure();
   engine.isClientMode = false;
   engine.localSlot = 0;
@@ -313,17 +365,20 @@ copyLinkBtn.addEventListener('click', () => {
 });
 
 resumeBtn.addEventListener('click', () => {
+  resumeBtn.blur();
   engine.state = GAME_STATE.PLAYING;
   uiCallbacks.onStateChange(engine);
 });
 
 nextLevelBtn.addEventListener('click', () => {
+  nextLevelBtn.blur();
   if (net.isClient) return;
   engine.nextLevel();
   needFullHistoryBroadcast = true;
 });
 
 replayLoseBtn.addEventListener('click', () => {
+  replayLoseBtn.blur();
   if (net.isClient) return;
   const seed = Math.floor(Math.random() * 1e9) >>> 0;
   if (net.isHost) {
@@ -335,26 +390,23 @@ replayLoseBtn.addEventListener('click', () => {
   }
 });
 
-btnC4.addEventListener('click', () => {
-  engine.selectGadgetByKey('C4');
-  uiCallbacks.onHudUpdate(engine);
-});
-btnEMP.addEventListener('click', () => {
-  engine.selectGadgetByKey('EMP');
-  uiCallbacks.onHudUpdate(engine);
-});
-btnFRAG.addEventListener('click', () => {
-  engine.selectGadgetByKey('FRAG');
-  uiCallbacks.onHudUpdate(engine);
-});
-btnSMOKE.addEventListener('click', () => {
-  engine.selectGadgetByKey('SMOKE');
-  uiCallbacks.onHudUpdate(engine);
-});
+for (const [btn, key] of [
+  [btnC4, 'C4'],
+  [btnEMP, 'EMP'],
+  [btnFRAG, 'FRAG'],
+  [btnSMOKE, 'SMOKE'],
+]) {
+  btn.addEventListener('click', () => {
+    btn.blur();
+    engine.selectGadgetByKey(key);
+    uiCallbacks.onHudUpdate(engine);
+  });
+}
 
 function toggleSound() {
   const muted = sfx.toggleMute();
   muteBtn.textContent = muted ? '🔇' : '🔊';
+  muteBtn.blur();
 }
 muteBtn.addEventListener('click', toggleSound);
 
@@ -365,6 +417,7 @@ const PREVENT_KEYS = new Set([
   'ArrowRight',
   'Space',
   'Tab',
+  'Enter',
 ]);
 
 window.addEventListener('keydown', (e) => {
