@@ -1,4 +1,4 @@
-import { CELL, TILE_SIZE } from './config.js?v=17';
+import { CELL, TILE_SIZE } from './config.js?v=18';
 
 export function isCellOpaque(cell) {
   return (

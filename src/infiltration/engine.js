@@ -25,7 +25,7 @@ import {
   VIEW_W,
   WEAPON_ORDER,
   WEAPONS,
-} from './config.js?v=17';
+} from './config.js?v=18';
 import {
   pickConversationPair,
   pickEnemyIdleLine,
@@ -593,6 +593,7 @@ export class InfiltrationEngine {
         sweepArc: def.sweepArc ?? 0.6,
         sweepSpeed: def.sweepSpeed ?? 0.018,
         waypoints: def.waypoints || [],
+        patrolMode: def.patrolMode || 'LOOP',
         wpIndex: 0,
         suspicion: 0,
         aiState: 'PATROL',
@@ -3564,22 +3565,85 @@ export class InfiltrationEngine {
   }
 
   _followWaypointsSmart(e, speed, isDrone) {
-    if (!e.waypoints || e.waypoints.length <= 1) {
-      // Si es un guardia estacionado en una sala pequeña, vigila girando suavemente hacia la zona abierta
-      if (this.frame % 90 === 0) {
+    // Pausa tàctica amb girs aleatoris per vigilar cantonades i passadissos
+    if (e.patrolPause > 0) {
+      e.patrolPause--;
+      if (e.patrolPause % 26 === 0 || e.scanAngle === undefined) {
         const open = computeBestOpenDirection(this.level, e.x, e.y, 180);
-        e.baseAngle = open.angle;
+        e.scanAngle = open.angle + (Math.random() - 0.5) * 1.9;
       }
-      const target = e.baseAngle + Math.sin(this.frame * 0.015 + e.phase) * 0.45;
-      e.facing += Math.max(-0.04, Math.min(0.04, angleDiff(e.facing, target)));
+      e.facing += Math.max(-0.075, Math.min(0.075, angleDiff(e.facing, e.scanAngle)));
       return;
     }
+
+    // Factor aleatori en ruta: mirar breument cap a una banda o canviar de patró
+    if (this.frame % 60 === (Math.floor(e.phase * 10) % 60)) {
+      const roll = Math.random();
+      if (roll < 0.16) {
+        e.patrolPause = 24 + Math.floor(Math.random() * 38);
+        e.scanAngle = e.facing + (Math.random() < 0.5 ? 1 : -1) * (1.1 + Math.random() * 1.2);
+        return;
+      } else if (roll < 0.28) {
+        // Canviar de patró dinàmicament
+        const modes = ['LOOP', 'PINGPONG', 'RANDOM_PICK', 'ROAM'];
+        e.patrolMode = modes[Math.floor(Math.random() * modes.length)];
+      }
+    }
+
+    if (!e.waypoints || e.waypoints.length <= 1) {
+      if (this.frame % 75 === 0) {
+        const open = computeBestOpenDirection(this.level, e.x, e.y, 180);
+        e.baseAngle = open.angle + (Math.random() - 0.5) * 1.2;
+      }
+      const target = e.baseAngle + Math.sin(this.frame * 0.02 + e.phase) * 0.65;
+      e.facing += Math.max(-0.055, Math.min(0.055, angleDiff(e.facing, target)));
+      return;
+    }
+
     const wp = e.waypoints[e.wpIndex % e.waypoints.length];
-    if (Math.hypot(wp.x - e.x, wp.y - e.y) < 10) {
-      e.wpIndex = (e.wpIndex + 1) % e.waypoints.length;
+    if (Math.hypot(wp.x - e.x, wp.y - e.y) < 12) {
+      // En arribar a un punt de ruta, aturar-se breument i escollir el següent segons el patró
+      if (Math.random() < 0.55) {
+        e.patrolPause = 22 + Math.floor(Math.random() * 48);
+        e.scanAngle = undefined;
+      }
+      const n = e.waypoints.length;
+      const mode = e.patrolMode || 'LOOP';
+      if (mode === 'RANDOM_PICK') {
+        let next = Math.floor(Math.random() * n);
+        if (n > 1 && next === e.wpIndex) next = (next + 1) % n;
+        e.wpIndex = next;
+      } else if (mode === 'PINGPONG') {
+        if (!e.wpDir) e.wpDir = 1;
+        let next = e.wpIndex + e.wpDir;
+        if (next >= n || next < 0) {
+          e.wpDir *= -1;
+          next = Math.max(0, Math.min(n - 1, e.wpIndex + e.wpDir));
+        }
+        e.wpIndex = next;
+      } else if (mode === 'ROAM') {
+        e.wpIndex = (e.wpIndex + 1) % n;
+        // Ocasionalment generar un nou punt de patrulla aleatori en una sala o passadís proper
+        if (Math.random() < 0.35) {
+          const ang = Math.random() * Math.PI * 2;
+          const dist = TILE_SIZE * (3 + Math.random() * 4);
+          const nx = e.x + Math.cos(ang) * dist;
+          const ny = e.y + Math.sin(ang) * dist;
+          if (isWalkSegmentClear(this.level, e.x, e.y, nx, ny, isDrone)) {
+            e.waypoints[e.wpIndex] = { x: nx, y: ny };
+          }
+        }
+      } else {
+        e.wpIndex = (e.wpIndex + 1) % n;
+      }
       return;
     }
+
+    // Lleugera oscil·lació natural de la mirada mentre caminen perquè no semblin robots
     this._navigateSmartTowards(e, wp.x, wp.y, speed, isDrone);
+    if (Math.sin(this.frame * 0.05 + e.phase) > 0.85) {
+      e.facing += Math.sin(this.frame * 0.13 + e.phase) * 0.035;
+    }
   }
 
   _moveCircleEntity(ent, vx, vy, isDrone) {

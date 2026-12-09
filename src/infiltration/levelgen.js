@@ -9,7 +9,7 @@ import {
   MAX_CAMPAIGN_LEVEL,
   PROP_TYPES,
   TILE_SIZE,
-} from './config.js?v=17';
+} from './config.js?v=18';
 import { computeBestOpenDirection, isWalkSegmentClear } from './los.js';
 
 // Generador procedural de Fortaleses Úniques (en U, L, Circular, Illes amb Ponts, Creu i Ziga-zaga)
@@ -738,27 +738,47 @@ export function generateLevel(depth, seed) {
 
   const buildConnectedPatrolRoute = (startPos, isDrone) => {
     const route = [startPos];
-    const dirs = [0, Math.PI / 2, Math.PI, -Math.PI / 2];
-    const startDir = dirs[ri(0, 3)];
+    const allDirs = [0, Math.PI / 2, Math.PI, -Math.PI / 2, Math.PI / 4, (3 * Math.PI) / 4, -Math.PI / 4, (-3 * Math.PI) / 4];
     let cur = startPos;
-    for (let step = 0; step < 3; step++) {
-      const ang = startDir + (step % 2 === 0 ? 0 : Math.PI / 2);
-      const dist = TILE_SIZE * ri(3, 5);
-      const nx = cur.x + Math.cos(ang) * dist;
-      const ny = cur.y + Math.sin(ang) * dist;
-      const nc = Math.floor(nx / TILE_SIZE);
-      const nr = Math.floor(ny / TILE_SIZE);
-      if (nr > 1 && nr < rows - 2 && nc > 1 && nc < cols - 2 && reachable[nr][nc] && isWalkSegmentClear(levelPreview, cur.x, cur.y, nx, ny, isDrone)) {
-        route.push({ x: nx, y: ny });
-        cur = { x: nx, y: ny };
+    let lastAng = allDirs[ri(0, 3)];
+    const targetSteps = ri(5, 8);
+    for (let step = 0; step < targetSteps; step++) {
+      // Barrejar direccions evitant tornar enrere immediatament per crear rutes llargues i complexes
+      const candidates = [...allDirs].sort((a, b) => {
+        const diffA = Math.abs(Math.atan2(Math.sin(a - (lastAng + Math.PI)), Math.cos(a - (lastAng + Math.PI))));
+        const diffB = Math.abs(Math.atan2(Math.sin(b - (lastAng + Math.PI)), Math.cos(b - (lastAng + Math.PI))));
+        return (diffB - diffA) + (rng() - 0.5) * 2.2;
+      });
+      let moved = false;
+      for (const ang of candidates) {
+        for (const tiles of [ri(5, 8), ri(3, 5), 2]) {
+          const dist = TILE_SIZE * tiles;
+          const nx = cur.x + Math.cos(ang) * dist;
+          const ny = cur.y + Math.sin(ang) * dist;
+          const nc = Math.floor(nx / TILE_SIZE);
+          const nr = Math.floor(ny / TILE_SIZE);
+          if (
+            nr > 1 && nr < rows - 2 && nc > 1 && nc < cols - 2 &&
+            reachable[nr][nc] &&
+            route.every((pt) => Math.hypot(pt.x - nx, pt.y - ny) > TILE_SIZE * 1.6) &&
+            isWalkSegmentClear(levelPreview, cur.x, cur.y, nx, ny, isDrone)
+          ) {
+            route.push({ x: nx, y: ny });
+            cur = { x: nx, y: ny };
+            lastAng = ang;
+            moved = true;
+            break;
+          }
+        }
+        if (moved) break;
       }
     }
     if (route.length === 1) {
-      const best = computeBestOpenDirection(levelPreview, startPos.x, startPos.y, 140);
-      if (best.dist > 56) {
+      const best = computeBestOpenDirection(levelPreview, startPos.x, startPos.y, 180);
+      if (best.dist > 52) {
         route.push({
-          x: startPos.x + Math.cos(best.angle) * Math.min(best.dist * 0.6, 80),
-          y: startPos.y + Math.sin(best.angle) * Math.min(best.dist * 0.6, 80),
+          x: startPos.x + Math.cos(best.angle) * Math.min(best.dist * 0.65, 110),
+          y: startPos.y + Math.sin(best.angle) * Math.min(best.dist * 0.65, 110),
         });
       }
     }
@@ -799,6 +819,7 @@ export function generateLevel(depth, seed) {
     };
     if (!def.stationary) {
       base.waypoints = buildConnectedPatrolRoute(pos, kind === ENEMY_KIND.DRONE);
+      base.patrolMode = pick(['LOOP', 'PINGPONG', 'RANDOM_PICK', 'ROAM']);
       if (base.waypoints.length >= 2) {
         base.baseAngle = Math.atan2(base.waypoints[1].y - pos.y, base.waypoints[1].x - pos.x);
       }

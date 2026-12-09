@@ -13,7 +13,7 @@ import {
   VIEW_H,
   VIEW_W,
   WEAPONS,
-} from './config.js?v=17';
+} from './config.js?v=18';
 import { GAME_STATE } from './engine.js';
 
 export class InfiltrationRenderer {

@@ -14,10 +14,10 @@ import {
   VIEW_H,
   VIEW_W,
   WEAPONS,
-} from './infiltration/config.js?v=17';
-import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js?v=17';
-import { NetworkRoomManager } from './infiltration/network.js?v=17';
-import { InfiltrationRenderer } from './infiltration/renderer.js?v=17';
+} from './infiltration/config.js?v=18';
+import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js?v=18';
+import { NetworkRoomManager } from './infiltration/network.js?v=18';
+import { InfiltrationRenderer } from './infiltration/renderer.js?v=18';
 
 const STORAGE_SETTINGS_KEY = 'ironEagleSettings_v1';
 const STORAGE_PROFILE_KEY = 'ironEagleProfile_v1';
