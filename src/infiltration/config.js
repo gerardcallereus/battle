@@ -420,6 +420,11 @@ export const DEFAULT_SETTINGS = {
   sfxVolume: 1.0,                      // 0 | 0.5 | 1.0
 };
 
+export const GAME_MODE = {
+  CAMPAIGN: 'CAMPAIGN',
+  EAGLE_RACE: 'EAGLE_RACE',
+};
+
 export const DIFFICULTY_PROFILES = {
   recruit: { label: 'Recluta', hpMult: 0.75, dmgMult: 0.75, suspMult: 0.78 },
   soldier: { label: 'Soldado', hpMult: 1.0, dmgMult: 1.0, suspMult: 1.0 },

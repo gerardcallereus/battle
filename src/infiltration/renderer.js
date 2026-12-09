@@ -13,7 +13,7 @@ import {
   VIEW_H,
   VIEW_W,
   WEAPONS,
-} from './config.js?v=8';
+} from './config.js?v=9';
 import { GAME_STATE } from './engine.js';
 
 export class InfiltrationRenderer {
@@ -1086,13 +1086,23 @@ export class InfiltrationRenderer {
 
       ctx.font = 'bold 8px monospace';
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#fca5a5';
+      ctx.fillStyle = p.respawnTimer > 0 ? '#38bdf8' : '#fca5a5';
       ctx.fillText(
-        showRevivePrompt ? `[E] REANIMAR A ${p.name}` : `➕ ${p.name} HERIDO`,
+        p.respawnTimer > 0
+          ? `⏳ ${p.name} (${(p.respawnTimer / 60).toFixed(1)}s)`
+          : showRevivePrompt ? `[E] REANIMAR A ${p.name}` : `➕ ${p.name} HERIDO`,
         x,
         y - 16
       );
       return;
+    }
+
+    if (p.invulnTimer > 0 && (frame >> 2) % 2 === 0) {
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, 15, 0, Math.PI * 2);
+      ctx.stroke();
     }
 
     if (p.inBush || p.cloaked) {

@@ -5,15 +5,16 @@ import {
   BIOMES,
   DEFAULT_SETTINGS,
   GADGETS,
+  GAME_MODE,
   OPERATIVE_SKINS,
   SKIN_ORDER,
   VIEW_H,
   VIEW_W,
   WEAPONS,
-} from './infiltration/config.js?v=8';
-import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js?v=8';
-import { NetworkRoomManager } from './infiltration/network.js?v=8';
-import { InfiltrationRenderer } from './infiltration/renderer.js?v=8';
+} from './infiltration/config.js?v=9';
+import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js?v=9';
+import { NetworkRoomManager } from './infiltration/network.js?v=9';
+import { InfiltrationRenderer } from './infiltration/renderer.js?v=9';
 
 const STORAGE_SETTINGS_KEY = 'ironEagleSettings_v1';
 const STORAGE_PROFILE_KEY = 'ironEagleProfile_v1';
@@ -79,6 +80,9 @@ const cfgWeather = document.getElementById('cfgWeather');
 const cfgShake = document.getElementById('cfgShake');
 
 const lobbyCodeDisplay = document.getElementById('lobbyCodeDisplay');
+const cfgGameMode = document.getElementById('cfgGameMode');
+const lobbyModeRow = document.getElementById('lobbyModeRow');
+const lobbyGameMode = document.getElementById('lobbyGameMode');
 const copyCodeBtn = document.getElementById('copyCodeBtn');
 const copyLinkBtn = document.getElementById('copyLinkBtn');
 const rosterCount = document.getElementById('rosterCount');
@@ -310,17 +314,34 @@ const uiCallbacks = {
 
     if (eng.state === GAME_STATE.LEVEL_CLEAR) {
       const secs = (eng.levelFrames / 60).toFixed(1);
-      const nextSeed = eng.levelSeedFor(eng.depth + 1);
-      const nextBiome = BIOMES[((nextSeed % BIOMES.length) + eng.depth) % BIOMES.length];
-      clearTitle.innerHTML = `¡INCURSIÓN ${eng.depth} <span>COMPLETADA!</span>`;
-      clearNextBiome.textContent = `Siguiente destino: ${BIOME_ICONS[nextBiome.id] || '🏰'} ${nextBiome.name} (${nextBiome.subtitle})`;
-      clearStats.innerHTML = `
-        <div>⏱️ Tiempo en esta fortaleza: <strong>${secs}s</strong></div>
-        <div>⚔️ Amenazas abatidas (Nivel / Total): <strong>${eng.levelKills} / ${eng.totalKills}</strong></div>
-        <div>📦 Suministros y secretos: <strong>${eng.levelSecrets}</strong></div>
-        <div>🚪 Sectores laberínticos superados: <strong>${eng.level.numSectors}</strong></div>
-      `;
-      nextLevelBtn.classList.toggle('hidden', Boolean(net && net.isClient));
+      if (eng.gameMode === GAME_MODE.EAGLE_RACE) {
+        const w = eng.raceWinner || { name: 'OPERATIVO', team: 'A' };
+        clearTitle.innerHTML =
+          eng.raceTeamMode === '2v2'
+            ? `🏆 ¡EQUIPO <span>${w.team}</span> GANA LA CARRERA!`
+            : `🏆 ¡<span>${w.name}</span> DESTRUYÓ EL ÁGUILA!`;
+        clearNextBiome.textContent = `Tiempo de carrera: ${secs}s · Horda alcanzada: #${eng.hordeWave}`;
+        clearStats.innerHTML = `
+          <div>🥇 Golpe final al Águila: <strong>${w.name} (Equipo ${w.team})</strong></div>
+          <div>🔵 Daño Equipo A (SW/NW): <strong>${eng.raceDamage?.A ?? 0}</strong></div>
+          <div>🔴 Daño Equipo B (NE/SE): <strong>${eng.raceDamage?.B ?? 0}</strong></div>
+          <div>⚔️ Enemigos abatidos: <strong>${eng.totalKills}</strong></div>
+        `;
+        nextLevelBtn.textContent = '↻ REVANCHA EN ARENA';
+        nextLevelBtn.classList.toggle('hidden', Boolean(net && net.isClient));
+      } else {
+        const nextSeed = eng.levelSeedFor(eng.depth + 1);
+        const nextBiome = BIOMES[((nextSeed % BIOMES.length) + eng.depth) % BIOMES.length];
+        clearTitle.innerHTML = `¡INCURSIÓN ${eng.depth} <span>COMPLETADA!</span>`;
+        clearNextBiome.textContent = `Siguiente destino: ${BIOME_ICONS[nextBiome.id] || '🏰'} ${nextBiome.name} (${nextBiome.subtitle})`;
+        clearStats.innerHTML = `
+          <div>⏱️ Tiempo en esta fortaleza: <strong>${secs}s</strong></div>
+          <div>⚔️ Amenazas abatidas (Nivel / Total): <strong>${eng.levelKills} / ${eng.totalKills}</strong></div>
+          <div>📦 Suministros y secretos: <strong>${eng.levelSecrets}</strong></div>
+          <div>🚪 Sectores laberínticos superados: <strong>${eng.level.numSectors}</strong></div>
+        `;
+        nextLevelBtn.classList.toggle('hidden', Boolean(net && net.isClient));
+      }
     } else if (eng.state === GAME_STATE.DEFEAT) {
       const totalSecs = (eng.totalFrames / 60).toFixed(1);
       defeatStats.innerHTML = `
@@ -339,7 +360,11 @@ const uiCallbacks = {
     if (!p) return;
     const core = eng.level.eagleCore;
     const bId = eng.level.biomeId || 'CASTLE';
-    levelPill.textContent = `${BIOME_ICONS[bId] || '🏰'} N${eng.depth} · ${BIOME_SHORT[bId] || 'Castillo'}`;
+    if (eng.gameMode === GAME_MODE.EAGLE_RACE) {
+      levelPill.textContent = `🦅 ${eng.raceTeamMode.toUpperCase()} · Horda #${eng.hordeWave}`;
+    } else {
+      levelPill.textContent = `${BIOME_ICONS[bId] || '🏰'} N${eng.depth} · ${BIOME_SHORT[bId] || 'Castillo'}`;
+    }
     levelPill.title = eng.level.name;
     cntKeys.textContent = String(eng.keycards ?? 0);
 
@@ -354,7 +379,7 @@ const uiCallbacks = {
     } else {
       alertBadge.classList.add('hidden-state');
       alertBadge.textContent = p.downed
-        ? '➕ HERIDO (AYUDA)'
+        ? (p.respawnTimer > 0 ? `⏳ REAPARECE ${(p.respawnTimer / 60).toFixed(1)}s` : '➕ HERIDO (AYUDA)')
         : p.hiddenInPropId
           ? '🗄️ EN ARMARIO ([E] SALIR)'
           : p.cloaked
@@ -510,6 +535,7 @@ net = new NetworkRoomManager({
     lobbyView.classList.remove('hidden');
     lobbyCodeDisplay.textContent = roomCode;
     hostStartBtn.classList.toggle('hidden', role !== 'host');
+    lobbyModeRow.classList.toggle('hidden', role !== 'host');
     clientWaitMsg.classList.toggle('hidden', role !== 'client');
 
     renderRosterUI(roster, localSlot);
@@ -533,7 +559,7 @@ net = new NetworkRoomManager({
   onHostStartMission(msg) {
     engine.localSlot = net.localSlot;
     engine.isClientMode = true;
-    engine.startRun(msg.roster || net.roster, msg.seed, true);
+    engine.startRun(msg.roster || net.roster, msg.seed, true, msg.mode || GAME_MODE.CAMPAIGN, msg.teamMode || '1v1');
     updateRoomHudPill();
   },
 
@@ -560,6 +586,19 @@ if (invitedRoom) {
   setNetMessage(`Invitación detectada para la sala ${inputRoomCode.value}. ¡Pulsa "ENTRAR EN SALA"!`);
 }
 
+function parseSelectedMode(val) {
+  if (val === 'RACE_1V1') return { mode: GAME_MODE.EAGLE_RACE, teamMode: '1v1' };
+  if (val === 'RACE_2V2') return { mode: GAME_MODE.EAGLE_RACE, teamMode: '2v2' };
+  return { mode: GAME_MODE.CAMPAIGN, teamMode: '1v1' };
+}
+
+cfgGameMode.addEventListener('change', () => {
+  lobbyGameMode.value = cfgGameMode.value;
+});
+lobbyGameMode.addEventListener('change', () => {
+  cfgGameMode.value = lobbyGameMode.value;
+});
+
 // Botones del Menú y Lobby
 startSoloBtn.addEventListener('click', () => {
   startSoloBtn.blur();
@@ -570,7 +609,8 @@ startSoloBtn.addEventListener('click', () => {
   updateRoomHudPill();
   const nick = inputNick.value.trim() || 'ALFA';
   const seed = Math.floor(Math.random() * 1e9) >>> 0;
-  engine.startRun([{ slot: 0, name: nick, color: '#4ade80', skin: userProfile.skin }], seed, true);
+  const { mode, teamMode } = parseSelectedMode(cfgGameMode.value);
+  engine.startRun([{ slot: 0, name: nick, color: '#4ade80', skin: userProfile.skin }], seed, true, mode, teamMode);
 });
 
 createRoomBtn.addEventListener('click', () => {
@@ -610,8 +650,9 @@ hostStartBtn.addEventListener('click', () => {
   engine.isClientMode = false;
   engine.localSlot = 0;
   const seed = Math.floor(Math.random() * 1e9) >>> 0;
-  engine.startRun(net.roster, seed, true);
-  net.broadcastFromHost({ t: 'start_mission', roster: net.roster, seed });
+  const { mode, teamMode } = parseSelectedMode(lobbyGameMode.value);
+  engine.startRun(net.roster, seed, true, mode, teamMode);
+  net.broadcastFromHost({ t: 'start_mission', roster: net.roster, seed, mode, teamMode });
   updateRoomHudPill();
 });
 
@@ -636,7 +677,14 @@ resumeBtn.addEventListener('click', () => {
 nextLevelBtn.addEventListener('click', () => {
   nextLevelBtn.blur();
   if (net.isClient) return;
-  engine.nextLevel();
+  if (engine.gameMode === GAME_MODE.EAGLE_RACE) {
+    const seed = Math.floor(Math.random() * 1e9) >>> 0;
+    const roster = net.isHost ? net.roster : [{ slot: 0, name: inputNick.value.trim() || 'ALFA', color: '#4ade80', skin: userProfile.skin }];
+    engine.startRun(roster, seed, true, GAME_MODE.EAGLE_RACE, engine.raceTeamMode);
+    if (net.isHost) net.broadcastFromHost({ t: 'start_mission', roster: net.roster, seed, mode: GAME_MODE.EAGLE_RACE, teamMode: engine.raceTeamMode });
+  } else {
+    engine.nextLevel();
+  }
   needFullHistoryBroadcast = true;
 });
 

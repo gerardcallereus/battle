@@ -516,6 +516,17 @@ body {
   text-decoration: underline;
 }
 
+.mode-selector-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.55rem;
+}
+
+.mode-select {
+  flex: 1;
+}
+
 .wolf-cta {
   width: 100%;
   background: linear-gradient(180deg, #facc15 0%, #ca8a04 100%) !important;

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OPERACIÓN ÁGUILA DE HIERRO — Infiltración Táctica Co-op</title>
-  <link rel="stylesheet" href="style.css?v=8" />
+  <link rel="stylesheet" href="style.css?v=9" />
   <script src="./vendor/peerjs.min.js"></script>
 </head>
 <body>
@@ -102,6 +102,15 @@
               <button id="quickEditProfileBtn" class="tiny-link-btn" type="button">Cambiar Skin / Nombre →</button>
             </div>
 
+            <div class="mode-selector-row">
+              <label for="cfgGameMode" class="mp-label">Modo:</label>
+              <select id="cfgGameMode" class="cfg-select mode-select">
+                <option value="CAMPAIGN">🏰 Campaña Infinita (Mapas Irregulares)</option>
+                <option value="RACE_1V1">🦅 Carrera al Águila 1v1 (Arena Cuadrada + Hordas)</option>
+                <option value="RACE_2V2">🦅 Carrera al Águila 2v2 (4 Esquinas + Hordas)</option>
+              </select>
+            </div>
+
             <button id="startSoloBtn" class="cta-btn wolf-cta" type="button">▶ INICIAR INCURSIÓN EN SOLITARIO</button>
 
             <div class="mp-box">
@@ -132,6 +141,15 @@
 
             <div class="roster-title">ESCUADRA CONECTADA (<span id="rosterCount">1</span>/4)</div>
             <ul id="rosterList" class="roster-list"></ul>
+
+            <div class="mode-selector-row" id="lobbyModeRow">
+              <label for="lobbyGameMode" class="mp-label">Modo de Sala:</label>
+              <select id="lobbyGameMode" class="cfg-select mode-select">
+                <option value="CAMPAIGN">🏰 Campaña Infinita Co-op</option>
+                <option value="RACE_1V1">🦅 Carrera al Águila 1v1 (Hordas)</option>
+                <option value="RACE_2V2">🦅 Carrera al Águila 2v2 (4 Esquinas + Hordas)</option>
+              </select>
+            </div>
 
             <div class="lobby-actions">
               <button id="leaveLobbyBtn" class="small-btn leave-btn" type="button">✕ Salir</button>
@@ -258,6 +276,6 @@
     <footer id="controlsBar" class="controls-bar"></footer>
   </main>
 
-  <script type="module" src="src/main.js?v=8"></script>
+  <script type="module" src="src/main.js?v=9"></script>
 </body>
 </html>
