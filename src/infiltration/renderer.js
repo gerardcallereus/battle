@@ -13,7 +13,7 @@ import {
   VIEW_H,
   VIEW_W,
   WEAPONS,
-} from './config.js?v=20';
+} from './config.js?v=21';
 import { GAME_STATE } from './engine.js';
 
 export class InfiltrationRenderer {
@@ -343,18 +343,24 @@ export class InfiltrationRenderer {
       }
     }
 
-    // Manchas de sangre persistentes (Modo Normal / Carnicería)
+    // Manchas de sangre realistas (núcleo coagulado + charco + salpicadura direccional)
     if (Array.isArray(level.bloodStains) && level.bloodStains.length > 0) {
       for (const bs of level.bloodStains) {
-        if (bs.x < camX - 20 || bs.x > camX + VIEW_W + 20 || bs.y < camY - 20 || bs.y > camY + VIEW_H + 20) continue;
+        if (bs.x < camX - 24 || bs.x > camX + VIEW_W + 24 || bs.y < camY - 24 || bs.y > camY + VIEW_H + 24) continue;
+        ctx.fillStyle = 'rgba(69, 10, 10, 0.78)';
+        ctx.beginPath();
+        ctx.ellipse(bs.x, bs.y, bs.r * 1.15, bs.r * 0.85, bs.angle || 0, 0, Math.PI * 2);
+        ctx.fill();
         ctx.fillStyle = 'rgba(127, 29, 29, 0.72)';
         ctx.beginPath();
-        ctx.arc(bs.x, bs.y, bs.r, 0, Math.PI * 2);
+        ctx.arc(bs.x - 1, bs.y - 1, Math.max(2, bs.r * 0.7), 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = 'rgba(185, 28, 28, 0.55)';
-        ctx.beginPath();
-        ctx.arc(bs.x - 1, bs.y - 1, Math.max(1.5, bs.r * 0.55), 0, Math.PI * 2);
-        ctx.fill();
+        ctx.fillStyle = 'rgba(185, 28, 28, 0.65)';
+        for (const dr of bs.drops || []) {
+          ctx.beginPath();
+          ctx.arc(bs.x + dr.dx, bs.y + dr.dy, dr.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
 
@@ -397,16 +403,27 @@ export class InfiltrationRenderer {
       ctx.fillRect(Math.round(cs.x), Math.round(cs.y), 2, 1);
     }
 
-    // Rejillas de ventilación
+    // Rejillas de ventilación (claramente visibles + prompt [E])
     for (const v of level.vents || []) {
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(Math.round(v.x - 8), Math.round(v.y - 8), 16, 16);
-      ctx.strokeStyle = '#64748b';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(Math.round(v.x - 8), Math.round(v.y - 8), 16, 16);
+      const nearV = v === engine.nearbyVent;
       ctx.fillStyle = '#0f172a';
+      ctx.fillRect(Math.round(v.x - 9), Math.round(v.y - 9), 18, 18);
+      ctx.strokeStyle = nearV ? '#22d3ee' : '#94a3b8';
+      ctx.lineWidth = nearV ? 2 : 1.2;
+      ctx.strokeRect(Math.round(v.x - 9), Math.round(v.y - 9), 18, 18);
+      ctx.fillStyle = '#334155';
       for (let ly = -5; ly <= 5; ly += 3) {
         ctx.fillRect(Math.round(v.x - 6), Math.round(v.y + ly), 12, 1.5);
+      }
+      ctx.fillStyle = '#22d3ee';
+      ctx.fillRect(Math.round(v.x + 4), Math.round(v.y - 7), 3, 3);
+      if (nearV) {
+        ctx.font = 'bold 8px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+        ctx.fillRect(v.x - 42, v.y - 23, 84, 12);
+        ctx.fillStyle = '#22d3ee';
+        ctx.fillText('[E] CONDUCTO', v.x, v.y - 14);
       }
     }
 
@@ -421,6 +438,23 @@ export class InfiltrationRenderer {
       ctx.fillStyle = '#1e293b';
       ctx.fillRect(4, -3, 5, 6);
       ctx.restore();
+    }
+
+    // Iluminación dinámica visible de antorchas encendidas (romperlas oscurece la zona)
+    if (!engine.settings?.performanceMode) {
+      for (const pr of level.props) {
+        if (pr.type !== 'TORCH' || pr.hp <= 0) continue;
+        if (pr.x < camX - 150 || pr.x > camX + VIEW_W + 150 || pr.y < camY - 150 || pr.y > camY + VIEW_H + 150) continue;
+        const flick = 115 + Math.sin(engine.frame * 0.22 + pr.c) * 8;
+        const grad = ctx.createRadialGradient(pr.x, pr.y, 6, pr.x, pr.y, flick);
+        grad.addColorStop(0, 'rgba(251, 146, 60, 0.24)');
+        grad.addColorStop(0.6, 'rgba(245, 158, 11, 0.08)');
+        grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(pr.x, pr.y, flick, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     // Mobiliario, decoración y objetos interactivos
@@ -2109,6 +2143,11 @@ export class InfiltrationRenderer {
     for (const obj of engine.level.objectives || []) {
       if (obj.completed) continue;
       ctx.fillRect(ox + (obj.x / TILE_SIZE) * scale - 1.5, oy + (obj.y / TILE_SIZE) * scale - 1.5, 3, 3);
+    }
+
+    ctx.fillStyle = '#22d3ee';
+    for (const v of engine.level.vents || []) {
+      ctx.fillRect(ox + (v.x / TILE_SIZE) * scale - 1.2, oy + (v.y / TILE_SIZE) * scale - 1.2, 2.4, 2.4);
     }
 
     const pRef = engine.player;

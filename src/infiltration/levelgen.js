@@ -9,7 +9,7 @@ import {
   MAX_CAMPAIGN_LEVEL,
   PROP_TYPES,
   TILE_SIZE,
-} from './config.js?v=20';
+} from './config.js?v=21';
 import { computeBestOpenDirection, isWalkSegmentClear } from './los.js';
 
 // Generador procedural de Fortaleses Úniques (en U, L, Circular, Illes amb Ponts, Creu i Ziga-zaga)
@@ -1028,12 +1028,19 @@ export function generateLevel(depth, seed) {
     }
   }
 
-  // 2.9) Conductos de ventilación emparejados para infiltración sigilosa entre salas
+  // 2.9) Conductos de ventilación emparejados (incloent un al Sector 0 Sud prop de l'inici!)
   const vents = [];
-  for (let v = 0; v < 2; v++) {
-    const rA = rooms[(v * 4 + 1) % Math.max(1, rooms.length)];
-    const rB = rooms[(v * 4 + 3) % Math.max(1, rooms.length)];
-    if (rA && rB && rA !== rB && reachable[rA.r0]?.[rA.c0] && reachable[rB.r0]?.[rB.c0]) {
+  const reachRooms = rooms.filter((rm) => reachable[rm.r0]?.[rm.c0]);
+  const southRoom = reachRooms.find((rm) => rm.sector === 0) || reachRooms[reachRooms.length - 1];
+  const midRoom = reachRooms.find((rm) => rm.sector === 1) || reachRooms[Math.floor(reachRooms.length / 2)];
+  const northRoom = reachRooms.find((rm) => rm.sector === 2) || reachRooms[0];
+  const pairList = [
+    [southRoom, midRoom],
+    [reachRooms[1], reachRooms[reachRooms.length - 2]],
+    [midRoom, northRoom],
+  ];
+  pairList.forEach(([rA, rB], v) => {
+    if (rA && rB && rA !== rB) {
       const pA = tc(rA.c0, rA.r0);
       const pB = tc(rB.c1, rB.r1);
       const idA = `vent_${v}_a`;
@@ -1041,7 +1048,15 @@ export function generateLevel(depth, seed) {
       vents.push({ id: idA, targetId: idB, x: pA.x, y: pA.y, sector: rA.sector });
       vents.push({ id: idB, targetId: idA, x: pB.x, y: pB.y, sector: rB.sector });
     }
+  });
+
+  // Antorxes trencables als passadissos principals per a il·luminació tàctica dinàmica
+  for (let tr = 8; tr < rows - 6; tr += 7) {
+    addProp('TORCH', Math.max(3, Math.min(cols - 4, midC - 2)), tr, tr < sec1Row ? 2 : tr < sec0Row ? 1 : 0);
+    addProp('TORCH', Math.max(3, Math.min(cols - 4, midC + 2)), tr, tr < sec1Row ? 2 : tr < sec0Row ? 1 : 0);
   }
+  addProp('TORCH', Math.max(2, spawnC - 2), Math.max(2, spawnR - 2), 0);
+  addProp('TORCH', Math.min(cols - 3, spawnC + 2), Math.max(2, spawnR - 2), 0);
 
   // 3) Ritme tàctic i sigil·lós: menys horda caòtica, més vigilància estratègica per sales i passadissos
   const pool = Object.entries(ENEMY_DEFS)

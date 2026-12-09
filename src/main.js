@@ -1,4 +1,4 @@
-import { sfx } from './infiltration/audio.js?v=8';
+import { sfx } from './infiltration/audio.js?v=21';
 import {
   ABILITIES,
   ALERT_STATE,
@@ -15,10 +15,10 @@ import {
   VIEW_W,
   WEAPON_UPGRADES,
   WEAPONS,
-} from './infiltration/config.js?v=20';
-import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js?v=20';
-import { NetworkRoomManager } from './infiltration/network.js?v=20';
-import { InfiltrationRenderer } from './infiltration/renderer.js?v=20';
+} from './infiltration/config.js?v=21';
+import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js?v=21';
+import { NetworkRoomManager } from './infiltration/network.js?v=21';
+import { InfiltrationRenderer } from './infiltration/renderer.js?v=21';
 
 const STORAGE_SETTINGS_KEY = 'ironEagleSettings_v1';
 const STORAGE_PROFILE_KEY = 'ironEagleProfile_v1';

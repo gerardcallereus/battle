@@ -1,4 +1,4 @@
-import { sfx } from './audio.js?v=8';
+import { sfx } from './audio.js?v=21';
 import {
   ABILITIES,
   ABILITY_KEYS,
@@ -26,7 +26,7 @@ import {
   WEAPON_ORDER,
   WEAPON_UPGRADES,
   WEAPONS,
-} from './config.js?v=20';
+} from './config.js?v=21';
 import {
   pickConversationPair,
   pickEnemyIdleLine,
@@ -1327,7 +1327,7 @@ export class InfiltrationEngine {
 
   _updateLocalProximityPrompts() {
     const p = this.player;
-    this.nearbyLoot = this.nearbyDownedAlly = this.nearbySwitch = this.nearbyDoor = this.nearbyProp = null;
+    this.nearbyLoot = this.nearbyDownedAlly = this.nearbySwitch = this.nearbyDoor = this.nearbyProp = this.nearbyVent = null;
     if (!p || p.downed) return;
     const it = this._findInteraction(p);
     if (!it) return;
@@ -1335,6 +1335,7 @@ export class InfiltrationEngine {
     else if (it.type === 'switch') this.nearbySwitch = it.target;
     else if (it.type === 'door') this.nearbyDoor = it.target;
     else if (it.type === 'loot') this.nearbyLoot = it.target;
+    else if (it.type === 'vent') this.nearbyVent = it.target;
     else if (it.type === 'prop' || it.type === 'exit_hide') this.nearbyProp = it.target;
   }
 
@@ -2733,19 +2734,27 @@ export class InfiltrationEngine {
         life: (isCarnage ? 22 : 12) + Math.floor(Math.random() * 14),
       });
     }
-    if (isCarnage && this.level && Array.isArray(this.level.bloodStains)) {
-      const stains = intensity > 1.2 ? 3 : 1;
+    if (this.level && Array.isArray(this.level.bloodStains)) {
+      const stains = isCarnage ? (intensity > 1.2 ? 4 : 2) : (intensity > 1.2 ? 2 : 1);
       for (let s = 0; s < stains; s++) {
         const a = angle !== null ? angle + (Math.random() - 0.5) * 1.1 : Math.random() * Math.PI * 2;
-        const d = s === 0 ? 0 : 4 + Math.random() * 10;
+        const d = s === 0 ? 0 : 4 + Math.random() * 12;
+        const drops = [];
+        for (let k = 0; k < (isCarnage ? 4 : 2); k++) {
+          const da = a + (Math.random() - 0.5) * 0.9;
+          const dd = 4 + Math.random() * 11;
+          drops.push({ dx: Math.round(Math.cos(da) * dd), dy: Math.round(Math.sin(da) * dd), r: 1 + Math.random() * 1.6 });
+        }
         this.level.bloodStains.push({
           x: Math.round(x + Math.cos(a) * d),
           y: Math.round(y + Math.sin(a) * d),
-          r: Math.round((s === 0 ? 5 : 3) + Math.random() * 5 * intensity),
+          r: Math.round((s === 0 ? 5 : 3) + Math.random() * (isCarnage ? 5 : 3) * intensity),
+          angle: a,
+          drops,
         });
       }
-      if (this.level.bloodStains.length > 220) {
-        this.level.bloodStains.splice(0, this.level.bloodStains.length - 220);
+      if (this.level.bloodStains.length > 260) {
+        this.level.bloodStains.splice(0, this.level.bloodStains.length - 260);
       }
     }
   }
