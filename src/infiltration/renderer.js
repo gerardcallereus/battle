@@ -482,9 +482,10 @@ export class InfiltrationRenderer {
       ctx.fillRect(Math.round(pt.x), Math.round(pt.y), pt.size, pt.size);
     }
 
-    // Mira libre 360° controlada con WASD para el jugador local
+    // Mira circular 360° (A/D giran en círculo, W/S ajustan radio según el arma)
     if (localPlayer && !localPlayer.downed && !localPlayer.hiddenInPropId && engine.state === GAME_STATE.PLAYING) {
-      this._drawAimReticle(ctx, localPlayer, engine.getActiveSlotItem(localPlayer), engine.frame);
+      const activeItem = engine.getActiveSlotItem(localPlayer);
+      this._drawAimReticle(ctx, localPlayer, activeItem, engine.getAimProfile(activeItem), engine.frame);
     }
 
     ctx.font = 'bold 9px monospace';
@@ -507,16 +508,26 @@ export class InfiltrationRenderer {
     this._drawMinimap(ctx, engine);
   }
 
-  _drawAimReticle(ctx, p, activeItem, frame) {
+  _drawAimReticle(ctx, p, activeItem, aimProfile, frame) {
     const offX = typeof p.aimOffX === 'number' ? p.aimOffX : Math.cos(p.aimAngle) * 90;
     const offY = typeof p.aimOffY === 'number' ? p.aimOffY : Math.sin(p.aimAngle) * 90;
+    const orbitR = Math.hypot(offX, offY);
     const rx = p.x + offX;
     const ry = p.y + offY;
     const isGadget = activeItem && activeItem.kind === 'gadget';
+    const isAdjustable = Boolean(aimProfile && aimProfile.adjustable);
     const mainCol = isGadget ? '#38bdf8' : '#facc15';
 
-    // Línea punteada suave desde el cañón hasta la mira 360°
+    // Órbita circular visible alrededor del jugador (su diámetro varía por arma / W-S)
     ctx.save();
+    ctx.strokeStyle = isGadget ? 'rgba(56, 189, 248, 0.14)' : 'rgba(250, 204, 21, 0.14)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 6]);
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, orbitR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Línea punteada suave desde el cañón hasta la mira 360°
     ctx.strokeStyle = isGadget ? 'rgba(56, 189, 248, 0.36)' : 'rgba(250, 204, 21, 0.36)';
     ctx.lineWidth = 1.2;
     ctx.setLineDash([3, 4]);
@@ -533,6 +544,15 @@ export class InfiltrationRenderer {
     ctx.beginPath();
     ctx.arc(rx, ry, pulse, 0, Math.PI * 2);
     ctx.stroke();
+
+    if (isAdjustable) {
+      // Anillo exterior sutil indicando que W/S ajusta el radio de mira
+      ctx.strokeStyle = isGadget ? 'rgba(56, 189, 248, 0.45)' : 'rgba(250, 204, 21, 0.45)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(rx, ry, pulse + 3.5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     ctx.beginPath();
     ctx.moveTo(rx - pulse - 3, ry);

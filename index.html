@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OPERACIÓN ÁGUILA DE HIERRO — Infiltración Táctica Co-op</title>
-  <link rel="stylesheet" href="style.css?v=5" />
+  <link rel="stylesheet" href="style.css?v=6" />
   <script src="./vendor/peerjs.min.js"></script>
 </head>
 <body>
@@ -59,8 +59,9 @@
         <h1 class="title-main">OPERACIÓN <span>ÁGUILA DE HIERRO</span></h1>
         <p class="desc">
           Infíltrate en castillos laberínticos en <strong>7 biomas</strong> con <strong>diálogos cómicos en vivo</strong>.
-          Muévete fluido con <strong>Flechas (↑↓←→)</strong>, controla la <strong>mira libre 360° con WASD</strong>,
-          dispara o usa cualquiera de tus <strong>10 ranuras de armas y objetos con Q</strong> y destruye el Águila.
+          Muévete fluido con <strong>Flechas (↑↓←→)</strong>, gira la mira en círculo con <strong>A/D</strong>
+          (y ajusta su radio con <strong>W/S</strong> en armas de largo alcance o granadas),
+          dispara o usa cualquiera de tus <strong>10 ranuras con Q</strong> y destruye el Águila.
         </p>
 
         <!-- Vista inicial de selección de modo -->
@@ -140,16 +141,17 @@
     <!-- Barra inferior de controles 100% teclado -->
     <footer class="controls-bar">
       <span><kbd>↑↓←→</kbd> Mover fluido</span>
-      <span><kbd>WASD</kbd> Mira libre 360°</span>
+      <span><kbd>A</kbd>/<kbd>D</kbd> Girar mira en círculo</span>
+      <span><kbd>W</kbd>/<kbd>S</kbd> Radio mira (según arma)</span>
       <span><kbd>Q</kbd> Disparar / Usar slot</span>
       <span><kbd>1-9</kbd>,<kbd>0</kbd> Armas y Objetos (10)</span>
       <span><kbd>R</kbd> Recargar</span>
-      <span><kbd>E</kbd> Abrir / Entrar y Salir Armario</span>
+      <span><kbd>E</kbd> Abrir / Armario</span>
       <span><kbd>Espacio</kbd>/<kbd>C</kbd> Dash</span>
       <span><kbd>Shift</kbd> Correr</span>
     </footer>
   </main>
 
-  <script type="module" src="src/main.js?v=5"></script>
+  <script type="module" src="src/main.js?v=6"></script>
 </body>
 </html>

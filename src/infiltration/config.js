@@ -166,54 +166,63 @@ export const WEAPONS = {
     magSize: 12, reloadFrames: 34, fireDelay: 11, damage: 26, speed: 10, pellets: 1,
     spread: 0.02, pierceShield: false, pierce: 0, wallDamage: 12, noiseRadius: 45,
     tracerColor: '#fef08a', auto: false,
+    aimDist: 92, adjustableAim: false,
   },
   MP40: {
     id: 'MP40', icon: '💥', name: 'Subfusil MP-40', shortName: 'MP-40', type: 'bullet',
     magSize: 32, reloadFrames: 48, fireDelay: 6, damage: 19, speed: 10.5, pellets: 1,
     spread: 0.075, pierceShield: false, pierce: 0, wallDamage: 10, noiseRadius: 190,
     tracerColor: '#fde047', auto: true,
+    aimDist: 106, adjustableAim: false,
   },
   SHOTGUN: {
     id: 'SHOTGUN', icon: '🔥', name: 'Escopeta de Trinchera', shortName: 'ESCOPETA', type: 'bullet',
     magSize: 6, reloadFrames: 55, fireDelay: 24, damage: 17, speed: 9.5, pellets: 7,
     spread: 0.24, pierceShield: true, pierce: 0, wallDamage: 20, noiseRadius: 235,
     tracerColor: '#fb923c', auto: false,
+    aimDist: 68, adjustableAim: false,
   },
   FG42: {
     id: 'FG42', icon: '🎯', name: 'Rifle Pesado FG-42', shortName: 'FG-42 AP', type: 'bullet',
     magSize: 20, reloadFrames: 52, fireDelay: 9, damage: 42, speed: 13.2, pellets: 1,
     spread: 0.018, pierceShield: true, pierce: 0, wallDamage: 34, noiseRadius: 245,
     tracerColor: '#38bdf8', auto: true,
+    aimDist: 130, aimMinDist: 52, aimMaxDist: 175, adjustableAim: true,
   },
   KAR98: {
     id: 'KAR98', icon: '🔭', name: 'Kar98k Francotirador', shortName: 'KAR98K', type: 'bullet',
     magSize: 5, reloadFrames: 65, fireDelay: 36, damage: 118, speed: 17.5, pellets: 1,
     spread: 0.003, pierceShield: true, pierce: 2, wallDamage: 48, noiseRadius: 210,
     tracerColor: '#e0f2fe', auto: false,
+    aimDist: 165, aimMinDist: 65, aimMaxDist: 235, adjustableAim: true,
   },
   MG42: {
     id: 'MG42', icon: '⚙️', name: 'Ametralladora MG-42', shortName: 'MG-42', type: 'bullet',
     magSize: 75, reloadFrames: 105, fireDelay: 4, damage: 20, speed: 11.8, pellets: 1,
     spread: 0.1, pierceShield: false, pierce: 0, wallDamage: 15, noiseRadius: 290,
     tracerColor: '#f43f5e', auto: true,
+    aimDist: 135, aimMinDist: 55, aimMaxDist: 185, adjustableAim: true,
   },
   FLAMER: {
     id: 'FLAMER', icon: '🌋', name: 'Lanzallamas Flammenwerfer', shortName: 'LANZALLAMAS', type: 'flame',
     magSize: 90, reloadFrames: 88, fireDelay: 2, damage: 6, speed: 5.0, pellets: 1,
     spread: 0.21, pierceShield: true, pierce: 0, wallDamage: 6, noiseRadius: 140,
     tracerColor: '#f97316', auto: true, life: 26,
+    aimDist: 76, adjustableAim: false,
   },
   PANZER: {
     id: 'PANZER', icon: '🚀', name: 'Bazooka Panzerschreck', shortName: 'BAZOOKA', type: 'rocket',
     magSize: 1, reloadFrames: 86, fireDelay: 28, damage: 170, speed: 6.0, pellets: 1,
     spread: 0.01, pierceShield: true, pierce: 0, wallDamage: 220, noiseRadius: 310,
     tracerColor: '#a3e635', auto: false, blastRadius: 76,
+    aimDist: 145, aimMinDist: 55, aimMaxDist: 195, adjustableAim: true,
   },
   TESLA_GUN: {
     id: 'TESLA_GUN', icon: '⚡', name: 'Cañón Tesla Experimental', shortName: 'CAÑÓN TESLA', type: 'tesla',
     magSize: 18, reloadFrames: 55, fireDelay: 12, damage: 34, speed: 14, pellets: 1,
     spread: 0.04, pierceShield: true, pierce: 1, wallDamage: 15, noiseRadius: 130,
     tracerColor: '#38bdf8', auto: true,
+    aimDist: 114, adjustableAim: false,
   },
 };
 
@@ -222,12 +231,12 @@ export const WEAPON_ORDER = [
 ];
 
 export const GADGETS = {
-  C4: { id: 'C4', name: 'Carga C4', shortName: 'C4', icon: '🧨', fuseFrames: 75, radius: 80, damage: 190 },
-  EMP: { id: 'EMP', name: 'Granada PEM', shortName: 'PEM', icon: '⚡', fuseFrames: 42, radius: 118, empFrames: 420 },
-  FRAG: { id: 'FRAG', name: 'Granada Frag', shortName: 'FRAG', icon: '💣', fuseFrames: 52, radius: 86, damage: 130 },
-  SMOKE: { id: 'SMOKE', name: 'Bote de Humo', shortName: 'HUMO', icon: '💨', fuseFrames: 30, radius: 82, durationFrames: 480 },
-  DECOY: { id: 'DECOY', name: 'Pato Señuelo Parlante', shortName: 'PATO', icon: '🦆', fuseFrames: 190, radius: 95, damage: 150 },
-  MED_PEN: { id: 'MED_PEN', name: 'Inyector Médico (+65 HP)', shortName: 'BOTIQUÍN', icon: '💉', instant: true },
+  C4: { id: 'C4', name: 'Carga C4', shortName: 'C4', icon: '🧨', fuseFrames: 75, radius: 80, damage: 190, aimDist: 54, adjustableAim: false },
+  EMP: { id: 'EMP', name: 'Granada PEM', shortName: 'PEM', icon: '⚡', fuseFrames: 42, radius: 118, empFrames: 420, aimDist: 110, aimMinDist: 36, aimMaxDist: 175, adjustableAim: true },
+  FRAG: { id: 'FRAG', name: 'Granada Frag', shortName: 'FRAG', icon: '💣', fuseFrames: 52, radius: 86, damage: 130, aimDist: 115, aimMinDist: 36, aimMaxDist: 175, adjustableAim: true },
+  SMOKE: { id: 'SMOKE', name: 'Bote de Humo', shortName: 'HUMO', icon: '💨', fuseFrames: 30, radius: 82, durationFrames: 480, aimDist: 105, aimMinDist: 36, aimMaxDist: 175, adjustableAim: true },
+  DECOY: { id: 'DECOY', name: 'Pato Señuelo Parlante', shortName: 'PATO', icon: '🦆', fuseFrames: 190, radius: 95, damage: 150, aimDist: 110, aimMinDist: 36, aimMaxDist: 175, adjustableAim: true },
+  MED_PEN: { id: 'MED_PEN', name: 'Inyector Médico (+65 HP)', shortName: 'BOTIQUÍN', icon: '💉', instant: true, aimDist: 36, adjustableAim: false },
 };
 
 export const GADGET_ORDER = ['C4', 'EMP', 'FRAG', 'SMOKE', 'DECOY', 'MED_PEN'];

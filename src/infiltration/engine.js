@@ -117,6 +117,39 @@ export class InfiltrationEngine {
     return p.hotbar[p.activeSlot] || p.hotbar[0];
   }
 
+  getAimProfile(slotItem) {
+    if (slotItem && slotItem.kind === 'gadget') {
+      const g = GADGETS[slotItem.id] || GADGETS.C4;
+      const dist = g.aimDist ?? 110;
+      return {
+        dist,
+        minDist: g.aimMinDist ?? dist,
+        maxDist: g.aimMaxDist ?? dist,
+        adjustable: Boolean(g.adjustableAim),
+      };
+    }
+    const w = WEAPONS[slotItem?.id || 'PISTOL_S'] || WEAPONS.PISTOL_S;
+    const dist = w.aimDist ?? 92;
+    return {
+      dist,
+      minDist: w.aimMinDist ?? dist,
+      maxDist: w.aimMaxDist ?? dist,
+      adjustable: Boolean(w.adjustableAim),
+    };
+  }
+
+  _syncAimForActiveSlot(p, resetToDefault = true) {
+    if (!p) return;
+    const prof = this.getAimProfile(this.getActiveSlotItem(p));
+    if (!prof.adjustable || resetToDefault || typeof p.aimDist !== 'number') {
+      p.aimDist = prof.dist;
+    } else {
+      p.aimDist = Math.max(prof.minDist, Math.min(prof.maxDist, p.aimDist));
+    }
+    p.aimOffX = Math.cos(p.aimAngle) * p.aimDist;
+    p.aimOffY = Math.sin(p.aimAngle) * p.aimDist;
+  }
+
   _createOperative(slot, name, color, x, y) {
     return {
       slot,
@@ -125,7 +158,8 @@ export class InfiltrationEngine {
       x, y,
       vx: 0, vy: 0, // Velocidad interpolada fluida
       radius: 10,
-      // Mira continua 360° controlada suavemente con WASD (¡sin saltos de 45°!)
+      // Mira circular 360°: A/D giran en círculo, W/S ajustan diámetro según el arma
+      aimDist: 92,
       aimOffX: 0,
       aimOffY: -92,
       aimAngle: -Math.PI / 2,
@@ -178,6 +212,7 @@ export class InfiltrationEngine {
     if (autoSelect && idx !== -1) {
       op.activeSlot = idx;
       if (kind === 'weapon') op.lastWeaponId = id;
+      this._syncAimForActiveSlot(op, true);
     }
   }
 
@@ -356,9 +391,8 @@ export class InfiltrationEngine {
       op.y = sp.y + off.dy;
       op.vx = 0;
       op.vy = 0;
-      op.aimOffX = 0;
-      op.aimOffY = -92;
       op.aimAngle = -Math.PI / 2;
+      this._syncAimForActiveSlot(op, true);
       op.dashTimer = 0;
       op.reloadTimer = 0;
       op.hiddenInPropId = null;
@@ -570,14 +604,17 @@ export class InfiltrationEngine {
     this.mouse.active = true;
     const p = this.player;
     if (p) {
+      const prof = this.getAimProfile(this.getActiveSlotItem(p));
       const wx = this.mouse.viewX + this.camera.x;
       const wy = this.mouse.viewY + this.camera.y;
       const dx = wx - p.x;
       const dy = wy - p.y;
-      const d = Math.max(32, Math.min(180, Math.hypot(dx, dy)));
       const a = Math.atan2(dy, dx);
-      p.aimOffX = Math.cos(a) * d;
-      p.aimOffY = Math.sin(a) * d;
+      p.aimDist = prof.adjustable
+        ? Math.max(prof.minDist, Math.min(prof.maxDist, Math.hypot(dx, dy)))
+        : prof.dist;
+      p.aimOffX = Math.cos(a) * p.aimDist;
+      p.aimOffY = Math.sin(a) * p.aimDist;
       p.aimAngle = a;
     }
     if (button === 0) {
@@ -612,6 +649,7 @@ export class InfiltrationEngine {
         p.lastWeaponId = item.id;
         p.reloadTimer = 0;
       }
+      this._syncAimForActiveSlot(p, true);
       sfx.playC4Beep();
     }
   }
@@ -638,46 +676,37 @@ export class InfiltrationEngine {
       my *= Math.SQRT1_2;
     }
 
-    // 2. MIRA FLUIDA 360° CONTINUA CON WASD (¡sin saltos de 45 grados!)
-    let aimDx = 0;
-    let aimDy = 0;
-    if (this.keys.has('KeyW')) aimDy -= 1;
-    if (this.keys.has('KeyS')) aimDy += 1;
-    if (this.keys.has('KeyA')) aimDx -= 1;
-    if (this.keys.has('KeyD')) aimDx += 1;
+    // 2. MIRA CIRCULAR 360° CON WASD: A/D giran en círculo, W/S ajustan el diámetro (solo armas ajustables)
+    if (p) {
+      const prof = this.getAimProfile(this.getActiveSlotItem(p));
+      const rotSpeed = 0.058;
+      if (this.keys.has('KeyA')) p.aimAngle -= rotSpeed; // Sentido antihorario
+      if (this.keys.has('KeyD')) p.aimAngle += rotSpeed; // Sentido horario
 
-    if (p && (aimDx !== 0 || aimDy !== 0)) {
-      if (aimDx !== 0 && aimDy !== 0) {
-        aimDx *= Math.SQRT1_2;
-        aimDy *= Math.SQRT1_2;
+      if (prof.adjustable) {
+        if (typeof p.aimDist !== 'number') p.aimDist = prof.dist;
+        const distStep = 3.2;
+        if (this.keys.has('KeyW')) p.aimDist += distStep;
+        if (this.keys.has('KeyS')) p.aimDist -= distStep;
+        p.aimDist = Math.max(prof.minDist, Math.min(prof.maxDist, p.aimDist));
+      } else {
+        // Armas con distancia fija según el arma
+        p.aimDist = prof.dist;
       }
-      // Desplazar suavemente el cursor de mira alrededor del jugador en cualquier coordenada 2D libre (360° continuos)
-      const reticleSpeed = 4.3;
-      p.aimOffX += aimDx * reticleSpeed;
-      p.aimOffY += aimDy * reticleSpeed;
-      const dist = Math.hypot(p.aimOffX, p.aimOffY);
-      if (dist > 175) {
-        p.aimOffX = (p.aimOffX / dist) * 175;
-        p.aimOffY = (p.aimOffY / dist) * 175;
-      } else if (dist < 22) {
-        // Al cruzar cerca del centro sigue suavemente hacia la nueva dirección
-        p.aimOffX += aimDx * 14;
-        p.aimOffY += aimDy * 14;
+
+      if (this.mouse.active && this.mouse.leftDown) {
+        const wx = this.mouse.viewX + this.camera.x;
+        const wy = this.mouse.viewY + this.camera.y;
+        const dx = wx - p.x;
+        const dy = wy - p.y;
+        p.aimAngle = Math.atan2(dy, dx);
+        if (prof.adjustable) {
+          p.aimDist = Math.max(prof.minDist, Math.min(prof.maxDist, Math.hypot(dx, dy)));
+        }
       }
-      const targetAngle = Math.atan2(p.aimOffY, p.aimOffX);
-      // Interpolación angular suave para giro sedoso sin escalones
-      p.aimAngle += angleDiff(p.aimAngle, targetAngle) * 0.42;
-    } else if (p && this.mouse.active && this.mouse.leftDown) {
-      const wx = this.mouse.viewX + this.camera.x;
-      const wy = this.mouse.viewY + this.camera.y;
-      p.aimOffX = wx - p.x;
-      p.aimOffY = wy - p.y;
-      const d = Math.hypot(p.aimOffX, p.aimOffY);
-      if (d > 175) {
-        p.aimOffX = (p.aimOffX / d) * 175;
-        p.aimOffY = (p.aimOffY / d) * 175;
-      }
-      p.aimAngle = Math.atan2(p.aimOffY, p.aimOffX);
+
+      p.aimOffX = Math.cos(p.aimAngle) * p.aimDist;
+      p.aimOffY = Math.sin(p.aimAngle) * p.aimDist;
     }
 
     const pa = this.pendingClientActions;
@@ -1273,8 +1302,8 @@ export class InfiltrationEngine {
     p.gadgetCharges[gKey]--;
     p.gadgetCooldown = 26;
 
-    // Lanza directamente hacia la posición exacta de la mira WASD!
-    const maxThrow = gKey === 'C4' ? 80 : 175;
+    // Lanza directamente hacia la posición exacta de la mira circular WASD
+    const maxThrow = cfg.aimMaxDist ?? cfg.aimDist ?? (gKey === 'C4' ? 54 : 175);
     const aimDist = Math.min(maxThrow, Math.max(36, Math.hypot(p.aimOffX, p.aimOffY)));
     const tx = p.x + Math.cos(p.aimAngle) * aimDist;
     const ty = p.y + Math.sin(p.aimAngle) * aimDist;
