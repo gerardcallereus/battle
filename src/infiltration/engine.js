@@ -14,6 +14,7 @@ import {
   GADGETS,
   GAME_MODE,
   LOOT_TYPES,
+  MAX_CAMPAIGN_LEVEL,
   PICKUP_TYPES,
   PROP_TYPES,
   TILE_SIZE,
@@ -21,7 +22,7 @@ import {
   VIEW_W,
   WEAPON_ORDER,
   WEAPONS,
-} from './config.js?v=11';
+} from './config.js?v=12';
 import {
   pickConversationPair,
   pickEnemyIdleLine,
@@ -70,6 +71,7 @@ const STATIONARY_GUN = {
   GUARD_TURRET: { rate: 0.065, turn: 0.065, speed: 9.2, dmg: 11, cd: 10, spread: 0.09, color: '#fbbf24' },
   TESLA_TURRET: { rate: 0.06, turn: 0.055, speed: 9.5, dmg: 13, cd: 20, spread: 0.03, color: '#38bdf8', type: 'tesla' },
   FLAME_TURRET: { rate: 0.07, turn: 0.06, speed: 4.8, dmg: 5, cd: 4, spread: 0.18, color: '#f97316', type: 'flame', life: 24 },
+  MISSILE_TURRET: { rate: 0.055, turn: 0.055, speed: 3.4, dmg: 38, cd: 125, spread: 0.02, color: '#ef4444', type: 'rocket', life: 135, homing: true, blastRadius: 56 },
   WATCHTOWER: { rate: 0.05, turn: 0.05, speed: 9.2, dmg: 10, cd: 9, spread: 0.1, color: '#fde047' },
   MG_NEST: { rate: 0.07, turn: 0.07, speed: 9.5, dmg: 9, cd: 6, spread: 0.16, color: '#fca5a5' },
 };
@@ -521,8 +523,10 @@ export class InfiltrationEngine {
         rotSpeed: def.rotSpeed || 0.025,
         domeActive: true,
         radius: base.radius,
-        hp: Math.round(base.hp * hpScale),
-        maxHp: Math.round(base.hp * hpScale),
+        isBoss: Boolean(def.isBoss),
+        bossVariant: def.bossVariant || null,
+        hp: Math.round(base.hp * (def.isBoss ? 1 + (this.depth - 1) * 0.16 : hpScale) * (def.isBoss ? diff.hpMult : 1)),
+        maxHp: Math.round(base.hp * (def.isBoss ? 1 + (this.depth - 1) * 0.16 : hpScale) * (def.isBoss ? diff.hpMult : 1)),
         fov: def.fov ?? base.fov,
         viewRange: def.viewRange ?? base.viewRange,
         baseAngle: def.baseAngle ?? Math.PI / 2,
@@ -853,7 +857,7 @@ export class InfiltrationEngine {
 
     if (this.state === GAME_STATE.LEVEL_CLEAR) {
       this._updateEffects();
-      if (this.gameMode !== GAME_MODE.EAGLE_RACE) {
+      if (this.gameMode !== GAME_MODE.EAGLE_RACE && this.depth < MAX_CAMPAIGN_LEVEL) {
         this.levelClearTimer--;
         if (this.levelClearTimer <= 0 || (!remoteInputsMap && this._consume('Enter'))) {
           this.nextLevel();
@@ -926,7 +930,7 @@ export class InfiltrationEngine {
       this.ui?.onStateChange(this);
     } else if (!this.level.eagleCore.alive) {
       this.state = GAME_STATE.LEVEL_CLEAR;
-      this.levelClearTimer = this.gameMode === GAME_MODE.EAGLE_RACE ? 0 : LEVEL_CLEAR_FRAMES;
+      this.levelClearTimer = (this.gameMode === GAME_MODE.EAGLE_RACE || this.depth >= MAX_CAMPAIGN_LEVEL) ? 0 : LEVEL_CLEAR_FRAMES;
       this._sfx('victory');
       this.ui?.onStateChange(this);
     }
@@ -1819,6 +1823,19 @@ export class InfiltrationEngine {
       b.life--;
       b.traveled += Math.hypot(b.vx, b.vy);
 
+      // Míxils guiats per torre / cap: giren suaument cap al jugador més proper
+      if (b.homing && !b.fromPlayer) {
+        const target = this._nearestStandingOperative(b.x, b.y);
+        if (target) {
+          const curA = Math.atan2(b.vy, b.vx);
+          const spd = Math.hypot(b.vx, b.vy);
+          const desA = Math.atan2(target.y - b.y, target.x - b.x);
+          const nextA = curA + Math.max(-0.048, Math.min(0.048, angleDiff(curA, desA)));
+          b.vx = Math.cos(nextA) * spd;
+          b.vy = Math.sin(nextA) * spd;
+        }
+      }
+
       if (b.type === 'rocket' && this.frame % 2 === 0) {
         this.particles.push({ x: b.x, y: b.y, vx: (Math.random() - 0.5) * 0.4, vy: (Math.random() - 0.5) * 0.4, size: 3, color: '#94a3b8', life: 18 });
       }
@@ -2532,11 +2549,18 @@ export class InfiltrationEngine {
           this._aiLaser(e);
           break;
         case ENEMY_KIND.TURRET:
+        case ENEMY_KIND.GUARD_TURRET:
+        case ENEMY_KIND.TESLA_TURRET:
+        case ENEMY_KIND.FLAME_TURRET:
+        case ENEMY_KIND.MISSILE_TURRET:
         case ENEMY_KIND.WATCHTOWER:
         case ENEMY_KIND.MG_NEST:
           this._aiStationaryGunner(e);
           break;
         case ENEMY_KIND.DRONE:
+        case ENEMY_KIND.FLAME_DRONE:
+        case ENEMY_KIND.TESLA_DRONE:
+        case ENEMY_KIND.KAMIKAZE_DRONE:
           this._aiDrone(e, i);
           break;
         default:
@@ -2662,6 +2686,8 @@ export class InfiltrationEngine {
             spread: cfg.spread,
             type: cfg.type || 'bullet',
             life: cfg.life || 75,
+            homing: Boolean(cfg.homing),
+            blastRadius: cfg.blastRadius || 0,
           });
           e.fireCooldown = cfg.cd;
         }
@@ -2678,6 +2704,7 @@ export class InfiltrationEngine {
   }
 
   _aiDrone(e, i) {
+    const def = ENEMY_DEFS[e.kind] || ENEMY_DEFS.DRONE;
     const n = this._nearestStandingOperative(e.x, e.y);
     const range = n ? e.viewRange * this._stealthVisibilityMult(n) : 0;
     const close = n && Math.hypot(n.x - e.x, n.y - e.y) <= range && hasDirectLineOfSight(this.level, e.x, e.y, n.x, n.y);
@@ -2686,21 +2713,37 @@ export class InfiltrationEngine {
       const dist = Math.hypot(n.x - e.x, n.y - e.y);
       if (close) {
         const ta = Math.atan2(n.y - e.y, n.x - e.x);
-        const moveA = ta + Math.sin(this.frame * 0.14 + i) * 0.45;
+        const moveA = e.kind === ENEMY_KIND.KAMIKAZE_DRONE ? ta : ta + Math.sin(this.frame * 0.14 + i) * 0.45;
         e.facing = ta;
-        const spd = dist > 72 ? 2.45 : 1.1;
+        const spd = e.kind === ENEMY_KIND.KAMIKAZE_DRONE ? 2.65 : dist > 72 ? 2.45 : 1.1;
         this._moveCircleEntity(e, Math.cos(moveA) * spd, Math.sin(moveA) * spd, true);
+
+        if (e.kind === ENEMY_KIND.KAMIKAZE_DRONE && dist <= 26) {
+          this.pendingExplosions.push({ x: e.x, y: e.y, radius: 56, damage: 42 * e.dmgMult, fromEnemy: true, color: '#ef4444' });
+          e.hp = 0;
+          this._killEnemy(i);
+          return;
+        }
+
         e.fireCooldown--;
         if (e.fireCooldown <= 0) {
-          this._fireEnemyProjectile(e, { speed: 7.6, damage: 8, color: '#38bdf8' });
-          e.fireCooldown = 32;
+          if (e.kind === ENEMY_KIND.FLAME_DRONE && dist < 115) {
+            this._fireEnemyProjectile(e, { type: 'flame', speed: 4.5, damage: 4 * e.dmgMult, spread: 0.2, life: 24, color: '#f97316', silent: true });
+            e.fireCooldown = 4;
+          } else if (e.kind === ENEMY_KIND.TESLA_DRONE) {
+            this._fireEnemyProjectile(e, { type: 'tesla', speed: 9.8, damage: 9 * e.dmgMult, color: '#38bdf8', life: 24 });
+            e.fireCooldown = 36;
+          } else if (e.kind !== ENEMY_KIND.KAMIKAZE_DRONE) {
+            this._fireEnemyProjectile(e, { speed: 7.6, damage: 8 * e.dmgMult, color: '#38bdf8' });
+            e.fireCooldown = 32;
+          }
         }
       } else {
         this._navigateSmartTowards(e, n.x, n.y, 2.2, true);
       }
     } else {
       e.aiState = 'PATROL';
-      this._followWaypointsSmart(e, ENEMY_DEFS.DRONE.speed, true);
+      this._followWaypointsSmart(e, def.speed || 1.85, true);
     }
     e.visionPoly = [];
   }
@@ -2745,8 +2788,9 @@ export class InfiltrationEngine {
       }
     }
 
+    const isDogKind = e.kind === ENEMY_KIND.DOG || e.kind === ENEMY_KIND.ARMORED_DOG || e.kind === ENEMY_KIND.CYBER_DOG;
     let seen;
-    if (e.kind === ENEMY_KIND.DOG) {
+    if (isDogKind) {
       seen = null;
       let bestD = Infinity;
       for (const op of this.players) {
@@ -2831,7 +2875,7 @@ export class InfiltrationEngine {
       this._followWaypointsSmart(e, def.speed, false);
     }
 
-    if (e.kind === ENEMY_KIND.DOG) e.visionPoly = [];
+    if (isDogKind) e.visionPoly = [];
     else this._computeCone(e, 16);
   }
 
@@ -2866,7 +2910,7 @@ export class InfiltrationEngine {
       }
     }
 
-    if (e.kind === ENEMY_KIND.DOG) {
+    if (e.kind === ENEMY_KIND.DOG || e.kind === ENEMY_KIND.ARMORED_DOG || e.kind === ENEMY_KIND.CYBER_DOG) {
       const wob = Math.sin(this.frame * 0.3 + e.phase) * 0.3;
       if (dist > e.radius + op.radius + 2) {
         this._moveCircleEntity(e, Math.cos(toTarget + wob) * def.alertSpeed, Math.sin(toTarget + wob) * def.alertSpeed, false);
@@ -3032,13 +3076,69 @@ export class InfiltrationEngine {
         }
         break;
       case ENEMY_KIND.DOG:
+      case ENEMY_KIND.ARMORED_DOG:
+      case ENEMY_KIND.CYBER_DOG:
         if (dist <= e.radius + op.radius + 6 && e.fireCooldown <= 0) {
-          this._damageOperative(op, Math.round(12 * m));
-          this._spawnParticles(op.x, op.y, '#ef4444', 6, 2.0);
+          this._damageOperative(op, Math.round((e.kind === ENEMY_KIND.ARMORED_DOG ? 17 : 12) * m));
+          if (e.kind === ENEMY_KIND.CYBER_DOG) {
+            op.stamina = Math.max(0, op.stamina - 22);
+            op.slowTimer = Math.max(op.slowTimer, 50);
+          }
+          this._spawnParticles(op.x, op.y, e.kind === ENEMY_KIND.CYBER_DOG ? '#38bdf8' : '#ef4444', 6, 2.0);
           this._sfx('bark');
           e.fireCooldown = 35;
         }
         break;
+      case ENEMY_KIND.BOSS: {
+        const bv = e.bossVariant || { weapon: 'smg', move: 'dash' };
+        if (bv.move === 'dash' && e.dodgeCooldown <= 0 && dist < 190) {
+          const sideA = toTarget + (Math.random() < 0.5 ? Math.PI / 2 : -Math.PI / 2);
+          this._moveCircleEntity(e, Math.cos(sideA) * 20, Math.sin(sideA) * 20, false);
+          e.dodgeCooldown = 85;
+        }
+        if (e.fireCooldown <= 0) {
+          if (bv.weapon === 'flame' && dist < 135) {
+            this._fireEnemyProjectile(e, { type: 'flame', speed: 4.8, damage: 4 * m, spread: 0.25, life: 28, color: '#f97316', silent: true });
+            e.fireCooldown = 3;
+          } else if (bv.weapon === 'homing' || (bv.weapon === 'supreme' && Math.random() < 0.35)) {
+            this._fireEnemyProjectile(e, { type: 'rocket', speed: 3.6, damage: 34 * m, blastRadius: 54, color: '#a3e635', life: 120, homing: true, silent: true });
+            this._sfx('rocket');
+            e.fireCooldown = 75;
+          } else if (bv.weapon === 'tesla' || bv.weapon === 'supreme') {
+            this._fireEnemyProjectile(e, { type: 'tesla', speed: 11, damage: 13 * m, color: '#38bdf8', spread: 0.08, life: 26, silent: true });
+            this._sfx('emp');
+            e.fireCooldown = 18;
+          } else if (bv.weapon === 'sniper') {
+            this._fireEnemyProjectile(e, { speed: 15, damage: 36 * m, color: '#e2e8f0', spread: 0.01, life: 45, silent: true });
+            this._sfx('sniper');
+            e.fireCooldown = 55;
+          } else if (bv.weapon === 'gas') {
+            this.thrownGadgets.push({
+              kind: 'GAS', fromEnemy: true,
+              x: e.x, y: e.y, startX: e.x, startY: e.y, targetX: op.x, targetY: op.y,
+              travelProgress: 0, fuse: 22, maxFuse: 22,
+            });
+            e.fireCooldown = 85;
+          } else if (bv.weapon === 'drone' && this.enemies.length < 28) {
+            this.enemies.push({
+              id: `bd_${this.frame}`, kind: ENEMY_KIND.TESLA_DRONE, sector: e.sector,
+              x: e.x + 14, y: e.y, lastX: e.x, lastY: e.y, stuckFrames: 0,
+              radius: 9, hp: 38, maxHp: 38, fov: Math.PI * 2, viewRange: 155,
+              baseAngle: e.facing, facing: e.facing, sweepArc: 0.6, sweepSpeed: 0.02,
+              waypoints: [{ x: e.x, y: e.y }], wpIndex: 0, suspicion: 1, aiState: 'ALERT',
+              alertMemory: 400, investigateX: op.x, investigateY: op.y,
+              fireCooldown: 20, altCooldown: 60, dodgeCooldown: 0, empTimer: 0, burnTimer: 0,
+              strafeDir: 1, strafeTimer: 30, aimTimer: 0, burstLeft: 3, tripCooldown: 0,
+              visionPoly: [], dmgMult: m, phase: 0,
+            });
+            e.fireCooldown = 110;
+          } else {
+            this._fireEnemyProjectile(e, { speed: 9.2, damage: 11 * m, color: '#facc15', spread: 0.1 });
+            e.fireCooldown = 11;
+          }
+        }
+        break;
+      }
     }
   }
 
@@ -3058,6 +3158,7 @@ export class InfiltrationEngine {
       pierce: 0,
       hitIds: null,
       blastRadius: o.blastRadius || 0,
+      homing: Boolean(o.homing),
       fromPlayer: false,
       color: o.color,
       life: o.life || 55,
@@ -3068,11 +3169,12 @@ export class InfiltrationEngine {
   }
 
   _computeCone(e, rays) {
+    const rCount = this.settings?.performanceMode ? Math.max(8, Math.floor(rays * 0.55)) : rays;
     if (
       Math.abs(e.x - (this.camera.x + VIEW_W / 2)) < VIEW_W * 0.85 &&
       Math.abs(e.y - (this.camera.y + VIEW_H / 2)) < VIEW_H * 0.85
     ) {
-      e.visionPoly = computeVisionPolygon(this.level, e.x, e.y, e.facing, e.fov, e.viewRange, rays);
+      e.visionPoly = computeVisionPolygon(this.level, e.x, e.y, e.facing, e.fov, e.viewRange, rCount);
     } else {
       e.visionPoly = [];
     }
@@ -3311,6 +3413,7 @@ export class InfiltrationEngine {
         .filter((e) => near(e.x, e.y, 640))
         .map((e) => ({
           id: e.id, kind: e.kind, x: r1(e.x), y: r1(e.y), x2: e.x2, y2: e.y2,
+          ib: e.isBoss ? 1 : 0, bv: e.bossVariant || null,
           rmn: e.railMin, rmx: e.railMax, da: e.domeActive === false ? 0 : 1,
           bn: e.burnTimer > 0 ? 1 : 0,
           radius: e.radius, facing: Math.round(e.facing * 100) / 100,
@@ -3449,6 +3552,8 @@ export class InfiltrationEngine {
 
     this.enemies = snap.en.map((se) => ({
       ...se,
+      isBoss: se.ib === 1,
+      bossVariant: se.bv || null,
       railMin: se.rmn,
       railMax: se.rmx,
       domeActive: se.da !== 0,

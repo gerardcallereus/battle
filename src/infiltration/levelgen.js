@@ -1,13 +1,15 @@
 import {
   BIOMES,
+  BOSS_VARIANTS,
   CELL,
   ENEMY_DEFS,
   ENEMY_KIND,
   FLOOR_CELLS,
   LOOT_TYPES,
+  MAX_CAMPAIGN_LEVEL,
   PROP_TYPES,
   TILE_SIZE,
-} from './config.js?v=11';
+} from './config.js?v=12';
 import { computeBestOpenDirection, isWalkSegmentClear } from './los.js';
 
 // Generador procedural de Fortaleses Úniques (en U, L, Circular, Illes amb Ponts, Creu i Ziga-zaga)
@@ -30,6 +32,20 @@ const SHAPE_TYPES = [
   'TWIN_ISLANDS',
   'CROSS_FORTRESS',
   'ZIGZAG_LABYRINTH',
+  'SPIRAL_KEEP',
+  'H_FORTRESS',
+  'T_CITADEL',
+  'DIAMOND_BASTION',
+  'TRIDENT_KEEP',
+  'FOUR_QUADRANTS',
+  'ARCHIPELAGO',
+  'CANYON_GAUNTLET',
+  'RING_OF_FIRE',
+  'CATACOMBS',
+  'BRIDGE_OF_SIGHS',
+  'INVERTED_U',
+  'STAIRCASE_FORT',
+  'IMPERIAL_STAR',
 ];
 
 const ROOM_THEMES = ['OFFICE', 'LIBRARY', 'BARRACKS', 'RADIO_LAB', 'GARDEN', 'MESS_HALL', 'ARMORY'];
@@ -52,7 +68,15 @@ export function generateLevel(depth, seed) {
   const biomeIdx = ((seed % BIOMES.length) + (depth - 1)) % BIOMES.length;
   const biome = BIOMES[biomeIdx];
   rng();
-  const archType = pick(SHAPE_TYPES);
+  // Selecció aleatòria sense repetir cap de les 20 formes dins la mateixa campanya
+  const campaignSeed = (seed - Math.imul(depth, 7919)) >>> 0;
+  const baseRng = mulberry32(campaignSeed);
+  const shuffled = [...SHAPE_TYPES];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(baseRng() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  const archType = shuffled[(depth - 1) % shuffled.length];
 
   // Triar aigua o lava segons el bioma (per fossats i rius)
   const moatCell =
@@ -433,7 +457,7 @@ export function generateLevel(depth, seed) {
     // Sanctum Nord
     carveRect(2, mid - 7, 12, mid + 7, CELL.CASTLE_FLOOR);
     carveRect(3, coreC - 2, 11, coreC + 3, CELL.RED_CARPET);
-  } else {
+  } else if (archType === 'ZIGZAG_LABYRINTH') {
     // ZIGZAG_LABYRINTH: 3 sectors alternats esquerra/dreta connectats en ziga-zaga
     spawnC = 9;
     spawnR = rows - 5;
@@ -467,6 +491,176 @@ export function generateLevel(depth, seed) {
     hRails.push({ sector: 1, r: 28, c0: 19, c1: 35 });
     intersections.push({ sector: 0, c: 10, r: 35 });
     intersections.push({ sector: 1, c: 25, r: 28 });
+  } else if (archType === 'SPIRAL_KEEP') {
+    // Espiral cap al centre: anell exterior -> anell mitjà -> cor central
+    spawnC = 5; spawnR = rows - 5; coreC = 19; coreR = 22;
+    carveRect(2, 2, 6, cols - 3, CELL.STONE_FLOOR);
+    carveRect(2, cols - 7, rows - 3, cols - 3, CELL.STONE_FLOOR);
+    carveRect(rows - 7, 2, rows - 3, cols - 3, CELL.STONE_FLOOR);
+    carveRect(10, 2, rows - 3, 6, CELL.STONE_FLOOR);
+    carveRect(10, 2, 14, cols - 10, CELL.STONE_FLOOR);
+    fillRect(15, 8, 17, cols - 11, moatCell, moatCell);
+    carveRect(15, 22, 17, 25, CELL.BRIDGE);
+    bridges.push({ r: 16, c: 23, dir: 'H', sector: 1 });
+    carveRect(18, 12, 30, 28, CELL.CASTLE_FLOOR);
+    addSectorDoor(10, 25, 0, false);
+    const rSp1 = addRoom(19, 30, 25, 35, 1); punchRoomDoor(rSp1, 'E');
+    const rSp2 = addRoom(31, 10, 37, 17, 0, 'RADIO_LAB'); punchRoomDoor(rSp2, 'S');
+  } else if (archType === 'H_FORTRESS') {
+    // Dues ales verticals llargues unides per un pont central en H sobre un riu Nord-Sud
+    spawnC = 8; spawnR = rows - 5; coreC = cols - 9; coreR = 6;
+    fillRect(2, 16, rows - 3, 23, moatCell, moatCell);
+    carveRect(3, 2, rows - 4, 15, CELL.STONE_FLOOR);
+    carveRect(3, 24, rows - 4, cols - 3, CELL.CASTLE_FLOOR);
+    carveRect(Math.floor(rows / 2) - 2, 15, Math.floor(rows / 2) + 2, 24, CELL.BRIDGE);
+    bridges.push({ r: Math.floor(rows / 2), c: 19, dir: 'H', sector: 1 });
+    addSectorDoor(Math.floor(rows / 2), 24, 0, false);
+    const rH1 = addRoom(6, 4, 13, 12, 0); punchRoomDoor(rH1, 'S');
+    const rH2 = addRoom(rows - 16, 26, rows - 8, 35, 1, 'ARMORY'); punchRoomDoor(rH2, 'W');
+    intersections.push({ sector: 0, c: 9, r: Math.floor(rows / 2) });
+  } else if (archType === 'T_CITADEL') {
+    // Passadís estret Sud que s'obre en una immensa ala Nord en forma de T
+    const mid = Math.floor(cols / 2);
+    spawnC = mid; spawnR = rows - 5; coreC = cols - 8; coreR = 7;
+    carveRect(18, mid - 5, rows - 3, mid + 5, CELL.STONE_FLOOR);
+    carveRect(3, 3, 17, cols - 4, CELL.CASTLE_FLOOR);
+    fillRect(15, 4, 17, mid - 6, moatCell, moatCell);
+    fillRect(15, mid + 6, 17, cols - 5, moatCell, moatCell);
+    addSectorDoor(18, mid - 1, 0, true);
+    const rT1 = addRoom(4, 4, 11, 12, 1, 'LIBRARY'); punchRoomDoor(rT1, 'E');
+    const rT2 = addRoom(24, mid - 4, 30, mid + 4, 0, 'GARDEN'); punchRoomDoor(rT2, 'N');
+    hRails.push({ sector: 1, r: 12, c0: 14, c1: cols - 12 });
+  } else if (archType === 'DIAMOND_BASTION') {
+    // Rombe / Diamant amb fossats diagonals
+    const midC = Math.floor(cols / 2), midR = Math.floor(rows / 2);
+    spawnC = midC; spawnR = rows - 5; coreC = midC - 1; coreR = 6;
+    for (let r = 2; r < rows - 2; r++) {
+      for (let c = 2; c < cols - 2; c++) {
+        const manh = Math.abs(r - midR) + Math.abs(c - midC);
+        if (manh <= 21) carveFloor(r, c, manh > 16 ? CELL.GRASS : CELL.STONE_FLOOR);
+      }
+    }
+    fillRect(midR - 1, 8, midR + 1, cols - 9, moatCell, moatCell);
+    carveRect(midR - 2, midC - 2, midR + 2, midC + 2, CELL.BRIDGE);
+    bridges.push({ r: midR, c: midC, dir: 'H', sector: 1 });
+    addSectorDoor(midR + 5, midC - 1, 0, true);
+    const rD1 = addRoom(midR - 8, midC - 9, midR - 3, midC - 3, 1); punchRoomDoor(rD1, 'E');
+  } else if (archType === 'TRIDENT_KEEP') {
+    // Base Sud + 3 ales paral·leles al Nord convergint al Sanctum
+    spawnC = Math.floor(cols / 2); spawnR = rows - 5; coreC = Math.floor(cols / 2) - 1; coreR = 5;
+    carveRect(rows - 10, 3, rows - 3, cols - 4, CELL.GRASS);
+    carveRect(12, 4, rows - 10, 10, CELL.STONE_FLOOR);
+    carveRect(12, 17, rows - 10, 23, CELL.STONE_FLOOR);
+    carveRect(12, 30, rows - 10, 36, CELL.STONE_FLOOR);
+    fillRect(14, 11, rows - 12, 16, moatCell, moatCell);
+    fillRect(14, 24, rows - 12, 29, moatCell, moatCell);
+    carveRect(24, 10, 26, 30, CELL.BRIDGE);
+    bridges.push({ r: 25, c: 20, dir: 'H', sector: 1 });
+    carveRect(2, 4, 12, cols - 5, CELL.CASTLE_FLOOR);
+    addSectorDoor(12, 19, 1, true);
+    const rTr1 = addRoom(4, 5, 9, 12, 1, 'ARMORY'); punchRoomDoor(rTr1, 'E');
+  } else if (archType === 'FOUR_QUADRANTS') {
+    // 4 illes als 4 racons unides per ponts en creu sobre aigua/lava
+    spawnC = 7; spawnR = rows - 6; coreC = cols - 9; coreR = 6;
+    fillRect(2, 2, rows - 3, cols - 3, moatCell, moatCell);
+    carveRect(3, 3, 18, 17, CELL.STONE_FLOOR);
+    carveRect(3, cols - 18, 18, cols - 4, CELL.CASTLE_FLOOR);
+    carveRect(rows - 19, 3, rows - 4, 17, CELL.GRASS);
+    carveRect(rows - 19, cols - 18, rows - 4, cols - 4, CELL.STONE_FLOOR);
+    carveRect(9, 17, 11, cols - 18, CELL.BRIDGE);
+    carveRect(rows - 12, 17, rows - 10, cols - 18, CELL.BRIDGE);
+    carveRect(18, 9, rows - 19, 11, CELL.BRIDGE);
+    carveRect(18, cols - 12, rows - 19, cols - 10, CELL.BRIDGE);
+    bridges.push({ r: 10, c: 20, dir: 'H', sector: 1 }, { r: 24, c: 10, dir: 'V', sector: 0 });
+    addSectorDoor(10, cols - 18, 1, false);
+    const rQ = addRoom(rows - 15, cols - 14, rows - 8, cols - 7, 1, 'RADIO_LAB'); punchRoomDoor(rQ, 'W');
+  } else if (archType === 'ARCHIPELAGO') {
+    // Arxipèlag de 5 illots connectats per passarel·les sobre aigua/lava
+    spawnC = 6; spawnR = rows - 6; coreC = cols - 8; coreR = 6;
+    fillRect(2, 2, rows - 3, cols - 3, moatCell, moatCell);
+    const islands = [[rows - 11, 3, rows - 3, 13], [22, 5, 31, 15], [17, 17, 27, 27], [6, 15, 15, 25], [3, cols - 14, 14, cols - 3]];
+    islands.forEach(([r0, c0, r1, c1]) => carveRect(r0, c0, r1, c1, CELL.STONE_FLOOR));
+    carveRect(31, 8, rows - 11, 10, CELL.BRIDGE);
+    carveRect(23, 15, 25, 17, CELL.BRIDGE);
+    carveRect(15, 20, 17, 22, CELL.BRIDGE);
+    carveRect(9, 25, 11, cols - 14, CELL.BRIDGE);
+    bridges.push({ r: 24, c: 16, dir: 'H', sector: 1 }, { r: 10, c: 26, dir: 'H', sector: 1 });
+    addSectorDoor(10, cols - 14, 1, false);
+  } else if (archType === 'CANYON_GAUNTLET') {
+    // Estret congost central amb ponts i sales laterals excavades
+    const midC = Math.floor(cols / 2);
+    spawnC = midC; spawnR = rows - 5; coreC = midC - 1; coreR = 5;
+    carveRect(3, midC - 4, rows - 3, midC + 4, CELL.STONE_FLOOR);
+    fillRect(16, midC - 4, 19, midC + 4, moatCell, moatCell);
+    carveRect(16, midC - 1, 19, midC + 1, CELL.BRIDGE);
+    bridges.push({ r: 17, c: midC, dir: 'V', sector: 1 });
+    const rC1 = addRoom(26, 5, 34, midC - 6, 0, 'BARRACKS'); punchRoomDoor(rC1, 'E');
+    const rC2 = addRoom(22, midC + 6, 30, cols - 6, 0, 'OFFICE'); punchRoomDoor(rC2, 'W');
+    const rC3 = addRoom(8, 5, 15, midC - 6, 1, 'ARMORY'); punchRoomDoor(rC3, 'E');
+    addSectorDoor(21, midC - 1, 0, true);
+  } else if (archType === 'RING_OF_FIRE') {
+    // Anell exterior amb gran llac central de foc/aigua i Sanctum al Nord-Est
+    spawnC = 6; spawnR = rows - 6; coreC = cols - 9; coreR = 6;
+    carveRect(3, 3, rows - 4, cols - 4, CELL.STONE_FLOOR);
+    fillRect(11, 11, rows - 12, cols - 12, moatCell, moatCell);
+    carveRect(Math.floor(rows / 2) - 1, 11, Math.floor(rows / 2) + 1, cols - 12, CELL.BRIDGE);
+    bridges.push({ r: Math.floor(rows / 2), c: Math.floor(cols / 2), dir: 'H', sector: 1 });
+    addSectorDoor(12, cols - 9, 1, true);
+    const rRF = addRoom(4, 5, 9, 14, 0, 'GARDEN'); punchRoomDoor(rRF, 'S');
+  } else if (archType === 'CATACOMBS') {
+    // Xarxa densa de 6 catacumbes connectades per túnels
+    spawnC = 7; spawnR = rows - 5; coreC = cols - 9; coreR = 6;
+    carveRect(3, 3, rows - 4, cols - 4, CELL.STONE_FLOOR);
+    const cats = [[6, 5, 13, 14], [6, 22, 13, 32], [18, 6, 26, 15], [18, 23, 26, 33], [31, 6, 39, 16], [31, 22, 39, 32]];
+    cats.forEach(([r0, c0, r1, c1], idx) => {
+      const rm = addRoom(r0, c0, r1, c1, idx % 2);
+      punchRoomDoor(rm, idx % 2 === 0 ? 'E' : 'S');
+      if (idx === 2) punchRoomDoor(rm, 'N', true);
+    });
+    addSectorDoor(16, 19, 0, true);
+  } else if (archType === 'BRIDGE_OF_SIGHS') {
+    // Llarguíssim pont central sobre un immens llac d'aigua/lava
+    const midC = Math.floor(cols / 2);
+    spawnC = midC; spawnR = rows - 5; coreC = midC - 1; coreR = 5;
+    fillRect(10, 3, rows - 11, cols - 4, moatCell, moatCell);
+    carveRect(rows - 10, 4, rows - 3, cols - 5, CELL.GRASS);
+    carveRect(2, 4, 10, cols - 5, CELL.CASTLE_FLOOR);
+    carveRect(10, midC - 3, rows - 10, midC + 3, CELL.BRIDGE);
+    carveRect(20, midC - 7, 25, midC + 7, CELL.CASTLE_FLOOR);
+    bridges.push({ r: 15, c: midC, dir: 'V', sector: 1 }, { r: 30, c: midC, dir: 'V', sector: 0 });
+    addSectorDoor(26, midC - 1, 0, true);
+    addSectorDoor(12, midC - 1, 1, true);
+  } else if (archType === 'INVERTED_U') {
+    // U invertida: inici Nord-Oest -> baixada al Sud -> pont Sud -> pujada al Nord-Est
+    spawnC = 7; spawnR = 6; coreC = cols - 9; coreR = 6;
+    fillRect(2, 16, rows - 12, 23, moatCell, moatCell);
+    carveRect(3, 3, rows - 4, 15, CELL.STONE_FLOOR);
+    carveRect(rows - 11, 15, rows - 3, 24, CELL.BRIDGE);
+    carveRect(3, 24, rows - 4, cols - 4, CELL.CASTLE_FLOOR);
+    bridges.push({ r: rows - 7, c: 19, dir: 'H', sector: 1 });
+    addSectorDoor(rows - 7, 24, 0, false);
+    const rIU = addRoom(16, 27, 23, 35, 1, 'OFFICE'); punchRoomDoor(rIU, 'W');
+  } else if (archType === 'STAIRCASE_FORT') {
+    // Escala diagonal de 4 terrasses de Sud-Oest a Nord-Est
+    spawnC = 6; spawnR = rows - 5; coreC = cols - 8; coreR = 6;
+    const steps = [[rows - 12, 2, rows - 3, 14], [rows - 21, 10, rows - 11, 22], [11, 18, 22, 30], [2, 25, 13, cols - 3]];
+    steps.forEach(([r0, c0, r1, c1]) => carveRect(r0, c0, r1, c1, CELL.STONE_FLOOR));
+    addSectorDoor(rows - 21, 19, 0, true);
+    addSectorDoor(12, 26, 1, true);
+    const rSt = addRoom(13, 20, 19, 27, 1, 'BARRACKS'); punchRoomDoor(rSt, 'N');
+  } else {
+    // IMPERIAL_STAR: Estrella fortificada de 8 puntes amb fossat estel·lar al voltant del Sanctum
+    const midC = Math.floor(cols / 2), midR = Math.floor(rows / 2);
+    spawnC = midC; spawnR = rows - 4; coreC = midC - 1; coreR = midR - 1;
+    carveRect(4, midC - 6, rows - 4, midC + 6, CELL.STONE_FLOOR);
+    carveRect(midR - 6, 4, midR + 6, cols - 4, CELL.STONE_FLOOR);
+    carveRect(8, 8, rows - 9, cols - 9, CELL.CASTLE_FLOOR);
+    fillRect(midR - 9, midC - 9, midR + 9, midC + 9, moatCell, moatCell);
+    carveRect(midR - 6, midC - 6, midR + 6, midC + 6, CELL.CASTLE_FLOOR);
+    carveRect(midR - 1, midC - 10, midR + 1, midC + 10, CELL.BRIDGE);
+    carveRect(midR - 10, midC - 1, midR + 10, midC + 1, CELL.BRIDGE);
+    bridges.push({ r: midR, c: midC - 8, dir: 'H', sector: 1 }, { r: midR - 8, c: midC, dir: 'V', sector: 1 });
+    addSectorDoor(midR + 9, midC - 1, 0, true);
   }
 
   // ==================== PROTECCIÓ DEL NUCLI DE L'ÀGUILA ====================
@@ -798,8 +992,14 @@ export function generateLevel(depth, seed) {
     return true;
   };
 
-  // 1) Torretes i càmeres vigilant els ponts i interseccions reals!
-  const turretKinds = [ENEMY_KIND.GUARD_TURRET, ENEMY_KIND.TURRET, ENEMY_KIND.TESLA_TURRET, ENEMY_KIND.FLAME_TURRET];
+  // 1) Torretes i càmeres vigilant els ponts i interseccions reals (inclou Torreta de Míssils Dirigits!)
+  const turretKinds = [
+    ENEMY_KIND.GUARD_TURRET,
+    ENEMY_KIND.TURRET,
+    ENEMY_KIND.TESLA_TURRET,
+    ENEMY_KIND.FLAME_TURRET,
+    ENEMY_KIND.MISSILE_TURRET,
+  ];
   bridges.forEach((br, idx) => {
     const tr = br.r;
     const tcCol = br.c + (br.dir === 'H' ? 2 : 0);
@@ -842,14 +1042,32 @@ export function generateLevel(depth, seed) {
     }
   }
 
-  // 2) Defenses del Sanctum (torretes diverses + càmeres en posicions obertes verificades!)
+  // 2) Defenses del Sanctum + CAP DEL NIVELL ÚNIC al costat de l'Àguila!
   const sanctumTurretA = tc(Math.max(2, coreC - 4), coreR + 3);
   const sanctumTurretB = tc(Math.min(cols - 3, coreC + 5), coreR + 3);
   if (isFreeReachable(coreR + 3, coreC - 4)) {
-    spawnEnemy(ENEMY_KIND.GUARD_TURRET, 2, { pos: sanctumTurretA, sweepArc: 0.78 });
+    spawnEnemy(depth >= 4 ? ENEMY_KIND.MISSILE_TURRET : ENEMY_KIND.GUARD_TURRET, 2, { pos: sanctumTurretA, sweepArc: 0.78 });
   }
   if (isFreeReachable(coreR + 3, coreC + 5)) {
     spawnEnemy(depth >= 2 ? ENEMY_KIND.TESLA_TURRET : ENEMY_KIND.TURRET, 2, { pos: sanctumTurretB, sweepArc: 0.78 });
+  }
+
+  // Cap del Sanctum cada cop diferent (al nivell 20 sempre surt el Mariscal Suprem!)
+  const bossVariant =
+    depth >= MAX_CAMPAIGN_LEVEL
+      ? BOSS_VARIANTS[BOSS_VARIANTS.length - 1]
+      : BOSS_VARIANTS[(depth - 1 + (seed % (BOSS_VARIANTS.length - 1))) % (BOSS_VARIANTS.length - 1)];
+  const bossR = Math.min(rows - 3, coreR + 3);
+  const bossC = Math.min(cols - 3, Math.max(2, coreC + 1));
+  const bossSpot = isFreeReachable(bossR, bossC)
+    ? tc(bossC, bossR)
+    : findSmartSpot(Math.max(2, coreR - 5), Math.min(rows - 3, coreR + 6), Math.max(2, coreC - 5), Math.min(cols - 3, coreC + 6), 36)?.pos;
+  if (bossSpot) {
+    spawnEnemy(ENEMY_KIND.BOSS, 2, {
+      pos: bossSpot,
+      isBoss: true,
+      bossVariant,
+    });
   }
 
   // 3) Enemics mòbils diversos repartits només per zones accessibles i amb línia de visió útil

@@ -13,7 +13,7 @@ import {
   VIEW_H,
   VIEW_W,
   WEAPONS,
-} from './config.js?v=11';
+} from './config.js?v=12';
 import { GAME_STATE } from './engine.js';
 
 export class InfiltrationRenderer {
@@ -1493,6 +1493,21 @@ export class InfiltrationRenderer {
       ctx.fillStyle = '#f97316';
       ctx.fillRect(4, -3, 13, 6);
       ctx.restore();
+    } else if (e.kind === ENEMY_KIND.MISSILE_TURRET) {
+      ctx.fillStyle = '#1f2937';
+      ctx.fillRect(-14, -14, 28, 28);
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-13, -13, 26, 26);
+      ctx.rotate(e.facing);
+      ctx.fillStyle = '#7f1d1d';
+      ctx.fillRect(-8, -8, 16, 16);
+      ctx.fillStyle = '#a3e635';
+      ctx.fillRect(4, -7, 13, 4);
+      ctx.fillRect(4, 3, 13, 4);
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(-2, -2, 4, 4);
+      ctx.restore();
     } else if (e.kind === ENEMY_KIND.WATCHTOWER) {
       ctx.fillStyle = '#422006';
       ctx.fillRect(-16, -16, 32, 32);
@@ -1520,7 +1535,10 @@ export class InfiltrationRenderer {
       ctx.fillStyle = '#111827';
       ctx.fillRect(3, -2, 16, 4);
       ctx.restore();
-    } else if (e.kind === ENEMY_KIND.DRONE) {
+    } else if (
+      e.kind === ENEMY_KIND.DRONE || e.kind === ENEMY_KIND.FLAME_DRONE ||
+      e.kind === ENEMY_KIND.TESLA_DRONE || e.kind === ENEMY_KIND.KAMIKAZE_DRONE
+    ) {
       const hover = Math.sin(frame * 0.2 + x) * 2;
       ctx.fillStyle = 'rgba(0,0,0,0.35)';
       ctx.beginPath();
@@ -1528,11 +1546,15 @@ export class InfiltrationRenderer {
       ctx.fill();
 
       ctx.translate(0, hover);
-      ctx.fillStyle = '#475569';
+      ctx.fillStyle =
+        e.kind === ENEMY_KIND.FLAME_DRONE ? '#9a3412' :
+        e.kind === ENEMY_KIND.TESLA_DRONE ? '#0369a1' :
+        e.kind === ENEMY_KIND.KAMIKAZE_DRONE ? ((frame >> 2) % 2 === 0 ? '#dc2626' : '#7f1d1d') :
+        '#475569';
       ctx.beginPath();
       ctx.arc(0, 0, 9, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#cbd5e1';
+      ctx.strokeStyle = e.kind === ENEMY_KIND.TESLA_DRONE ? '#38bdf8' : '#cbd5e1';
       ctx.lineWidth = 1.5;
       const a = frame * 0.45;
       ctx.beginPath();
@@ -1542,20 +1564,43 @@ export class InfiltrationRenderer {
       ctx.fillStyle = e.empTimer > 0 ? '#38bdf8' : e.aiState === 'ALERT' ? '#ef4444' : '#facc15';
       ctx.fillRect(-2, -2, 4, 4);
       ctx.restore();
-    } else if (e.kind === ENEMY_KIND.DOG) {
+    } else if (e.kind === ENEMY_KIND.DOG || e.kind === ENEMY_KIND.ARMORED_DOG || e.kind === ENEMY_KIND.CYBER_DOG) {
       ctx.rotate(e.facing);
       ctx.fillStyle = 'rgba(0,0,0,0.35)';
       ctx.fillRect(-8, -4, 16, 8);
-      ctx.fillStyle = '#78350f';
+      ctx.fillStyle =
+        e.kind === ENEMY_KIND.ARMORED_DOG ? '#64748b' :
+        e.kind === ENEMY_KIND.CYBER_DOG ? '#1e293b' : '#78350f';
       ctx.fillRect(-9, -4, 15, 8);
-      ctx.fillStyle = '#1c1917';
+      ctx.fillStyle = e.kind === ENEMY_KIND.CYBER_DOG ? '#38bdf8' : e.kind === ENEMY_KIND.ARMORED_DOG ? '#cbd5e1' : '#1c1917';
       ctx.fillRect(-5, -3, 8, 6);
-      ctx.fillStyle = '#92400e';
+      ctx.fillStyle = e.kind === ENEMY_KIND.CYBER_DOG ? '#334155' : '#92400e';
       ctx.fillRect(5, -3, 6, 6);
-      ctx.fillStyle = '#1c1917';
+      ctx.fillStyle = e.kind === ENEMY_KIND.CYBER_DOG ? '#67e8f9' : '#1c1917';
       ctx.fillRect(4, -5, 3, 2);
       ctx.fillRect(4, 3, 3, 2);
       ctx.restore();
+    } else if (e.kind === ENEMY_KIND.BOSS) {
+      const bv = e.bossVariant || { color: '#ef4444', title: 'COMANDANTE' };
+      ctx.strokeStyle = bv.color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 17 + Math.sin(frame * 0.14) * 1.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.rotate(e.facing);
+      ctx.fillStyle = '#090d16';
+      ctx.fillRect(-11, -11, 22, 22);
+      ctx.fillStyle = bv.color;
+      ctx.fillRect(-9, -9, 18, 18);
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(6, 1, 16, 5);
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(-6, -6, 11, 12);
+      ctx.restore();
+      ctx.font = 'bold 8px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#facc15';
+      ctx.fillText(`👑 ${bv.title}`, x, y - 24);
     } else {
       ctx.fillStyle = 'rgba(0,0,0,0.4)';
       ctx.beginPath();

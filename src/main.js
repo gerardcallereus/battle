@@ -6,15 +6,16 @@ import {
   DEFAULT_SETTINGS,
   GADGETS,
   GAME_MODE,
+  MAX_CAMPAIGN_LEVEL,
   OPERATIVE_SKINS,
   SKIN_ORDER,
   VIEW_H,
   VIEW_W,
   WEAPONS,
-} from './infiltration/config.js?v=11';
-import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js?v=11';
-import { NetworkRoomManager } from './infiltration/network.js?v=11';
-import { InfiltrationRenderer } from './infiltration/renderer.js?v=11';
+} from './infiltration/config.js?v=12';
+import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js?v=12';
+import { NetworkRoomManager } from './infiltration/network.js?v=12';
+import { InfiltrationRenderer } from './infiltration/renderer.js?v=12';
 
 const STORAGE_SETTINGS_KEY = 'ironEagleSettings_v1';
 const STORAGE_PROFILE_KEY = 'ironEagleProfile_v1';
@@ -330,16 +331,27 @@ const uiCallbacks = {
         `;
         nextLevelBtn.textContent = '↻ REVANCHA EN ARENA';
         nextLevelBtn.classList.toggle('hidden', Boolean(net && net.isClient));
+      } else if (eng.depth >= MAX_CAMPAIGN_LEVEL) {
+        clearTitle.innerHTML = `👑 ¡VICTORIA SUPREMA <span>20/${MAX_CAMPAIGN_LEVEL}</span>!`;
+        clearNextBiome.textContent = `¡Has conquistado las ${MAX_CAMPAIGN_LEVEL} fortalezas y derrotado al Mariscal Wolfen-Adler!`;
+        clearStats.innerHTML = `
+          <div>🏰 Incursiones completadas: <strong>${MAX_CAMPAIGN_LEVEL} / ${MAX_CAMPAIGN_LEVEL}</strong></div>
+          <div>⏱️ Tiempo última fortaleza: <strong>${secs}s</strong></div>
+          <div>⚔️ Total amenazas abatidas: <strong>${eng.totalKills}</strong></div>
+          <div>📦 Secretos totales: <strong>${eng.totalSecrets}</strong></div>
+        `;
+        nextLevelBtn.textContent = '↻ NUEVA CAMPAÑA DESDE NIVEL 1';
+        nextLevelBtn.classList.toggle('hidden', Boolean(net && net.isClient));
       } else {
         const nextSeed = eng.levelSeedFor(eng.depth + 1);
         const nextBiome = BIOMES[((nextSeed % BIOMES.length) + eng.depth) % BIOMES.length];
-        clearTitle.innerHTML = `¡INCURSIÓN ${eng.depth} <span>COMPLETADA!</span>`;
+        clearTitle.innerHTML = `¡INCURSIÓN ${eng.depth}/${MAX_CAMPAIGN_LEVEL} <span>COMPLETADA!</span>`;
         clearNextBiome.textContent = `Siguiente destino: ${BIOME_ICONS[nextBiome.id] || '🏰'} ${nextBiome.name} (${nextBiome.subtitle})`;
         clearStats.innerHTML = `
           <div>⏱️ Tiempo en esta fortaleza: <strong>${secs}s</strong></div>
           <div>⚔️ Amenazas abatidas (Nivel / Total): <strong>${eng.levelKills} / ${eng.totalKills}</strong></div>
           <div>📦 Suministros y secretos: <strong>${eng.levelSecrets}</strong></div>
-          <div>🚪 Sectores laberínticos superados: <strong>${eng.level.numSectors}</strong></div>
+          <div>🚪 Sectores superados: <strong>${eng.level.numSectors}</strong></div>
         `;
         nextLevelBtn.classList.toggle('hidden', Boolean(net && net.isClient));
       }
@@ -364,7 +376,7 @@ const uiCallbacks = {
     if (eng.gameMode === GAME_MODE.EAGLE_RACE) {
       levelPill.textContent = `🦅 ${eng.raceTeamMode.toUpperCase()} · Horda #${eng.hordeWave}`;
     } else {
-      levelPill.textContent = `${BIOME_ICONS[bId] || '🏰'} N${eng.depth} · ${BIOME_SHORT[bId] || 'Castillo'}`;
+      levelPill.textContent = `${BIOME_ICONS[bId] || '🏰'} N${eng.depth}/${MAX_CAMPAIGN_LEVEL} · ${BIOME_SHORT[bId] || 'Castillo'}`;
     }
     levelPill.title = eng.level.name;
     cntKeys.textContent = String(eng.keycards ?? 0);
@@ -460,9 +472,9 @@ const uiCallbacks = {
       }
     }
 
-    if (eng.state === GAME_STATE.LEVEL_CLEAR && (!net || !net.isClient)) {
+    if (eng.state === GAME_STATE.LEVEL_CLEAR && (!net || !net.isClient) && eng.gameMode !== GAME_MODE.EAGLE_RACE && eng.depth < MAX_CAMPAIGN_LEVEL) {
       const sLeft = Math.ceil(eng.levelClearTimer / 60);
-      nextLevelBtn.textContent = `▶ AVANÇAR A INCURSIÓN ${eng.depth + 1} (${sLeft}s)`;
+      nextLevelBtn.textContent = `▶ AVANZAR A INCURSIÓN ${eng.depth + 1}/${MAX_CAMPAIGN_LEVEL} (${sLeft}s)`;
     }
   },
 };
@@ -680,11 +692,12 @@ resumeBtn.addEventListener('click', () => {
 nextLevelBtn.addEventListener('click', () => {
   nextLevelBtn.blur();
   if (net.isClient) return;
-  if (engine.gameMode === GAME_MODE.EAGLE_RACE) {
+  if (engine.gameMode === GAME_MODE.EAGLE_RACE || engine.depth >= MAX_CAMPAIGN_LEVEL) {
     const seed = Math.floor(Math.random() * 1e9) >>> 0;
     const roster = net.isHost ? net.roster : [{ slot: 0, name: inputNick.value.trim() || 'ALFA', color: '#4ade80', skin: userProfile.skin }];
-    engine.startRun(roster, seed, true, GAME_MODE.EAGLE_RACE, engine.raceTeamMode);
-    if (net.isHost) net.broadcastFromHost({ t: 'start_mission', roster: net.roster, seed, mode: GAME_MODE.EAGLE_RACE, teamMode: engine.raceTeamMode });
+    const mode = engine.gameMode;
+    engine.startRun(roster, seed, true, mode, engine.raceTeamMode);
+    if (net.isHost) net.broadcastFromHost({ t: 'start_mission', roster: net.roster, seed, mode, teamMode: engine.raceTeamMode });
   } else {
     engine.nextLevel();
   }

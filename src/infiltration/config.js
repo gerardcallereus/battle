@@ -3,6 +3,7 @@
 export const VIEW_W = 640;
 export const VIEW_H = 400;
 export const TILE_SIZE = 32;
+export const MAX_CAMPAIGN_LEVEL = 20;
 
 export const CELL = {
   GRASS: 0,
@@ -326,12 +327,19 @@ export const ENEMY_KIND = {
   GUARD_TURRET: 'GUARD_TURRET',
   TESLA_TURRET: 'TESLA_TURRET',
   FLAME_TURRET: 'FLAME_TURRET',
+  MISSILE_TURRET: 'MISSILE_TURRET',
   WATCHTOWER: 'WATCHTOWER',
   MG_NEST: 'MG_NEST',
   DRONE: 'DRONE',
+  FLAME_DRONE: 'FLAME_DRONE',
+  TESLA_DRONE: 'TESLA_DRONE',
+  KAMIKAZE_DRONE: 'KAMIKAZE_DRONE',
   PATROL: 'PATROL',
   OFFICER: 'OFFICER',
   DOG: 'DOG',
+  ARMORED_DOG: 'ARMORED_DOG',
+  CYBER_DOG: 'CYBER_DOG',
+  BOSS: 'BOSS',
   FLAMER: 'FLAMER',
   BAZOOKA: 'BAZOOKA',
   SNIPER: 'SNIPER',
@@ -368,12 +376,19 @@ export const ENEMY_DEFS = {
   GUARD_TURRET: { name: 'Torreta con Guardia', hp: 140, radius: 14, mech: false, empable: false, stationary: true, armored: 0.25, fov: 0.85, viewRange: 210, minDepth: 1, weight: 1.0 },
   TESLA_TURRET: { name: 'Torreta Tesla', hp: 150, radius: 13, mech: true, empable: true, stationary: true, armored: 0.3, fov: 0.78, viewRange: 175, minDepth: 2, weight: 0.8 },
   FLAME_TURRET: { name: 'Torreta Lanzallamas', hp: 165, radius: 14, mech: true, empable: true, stationary: true, armored: 0.35, fov: 0.68, viewRange: 130, minDepth: 2, weight: 0.8 },
+  MISSILE_TURRET: { name: 'Torre Misiles Dirigidos', hp: 190, radius: 15, mech: true, empable: true, stationary: true, armored: 0.4, fov: 0.95, viewRange: 250, minDepth: 3, weight: 0.7 },
   WATCHTOWER: { name: 'Torre de Vigilancia', hp: 230, radius: 16, stationary: true, armored: 0.42, fov: 0.55, viewRange: 270, minDepth: 1, weight: 0.8 },
   MG_NEST: { name: 'Nido MG-42', hp: 145, radius: 13, stationary: true, fov: 1.05, viewRange: 220, minDepth: 2, weight: 0.9 },
   DRONE: { name: 'Kugel-Dron', hp: 38, radius: 9, mech: true, empable: true, fov: TAU, viewRange: 135, speed: 1.85, minDepth: 1, weight: 1.1 },
+  FLAME_DRONE: { name: 'Dron Pirómano', hp: 46, radius: 9, mech: true, empable: true, fov: TAU, viewRange: 140, speed: 2.0, minDepth: 2, weight: 0.9 },
+  TESLA_DRONE: { name: 'Dron Tesla', hp: 50, radius: 9, mech: true, empable: true, fov: TAU, viewRange: 155, speed: 1.75, minDepth: 2, weight: 0.9 },
+  KAMIKAZE_DRONE: { name: 'Dron Bomba', hp: 32, radius: 9, mech: true, empable: true, fov: TAU, viewRange: 160, speed: 2.45, minDepth: 3, weight: 0.8 },
   PATROL: { name: 'Fusilero', hp: 60, radius: 10, fov: 0.95, viewRange: 170, speed: 1.15, alertSpeed: 1.55, minDepth: 1, weight: 3.8 },
   OFFICER: { name: 'Oficial', hp: 72, radius: 10, fov: 1.0, viewRange: 180, speed: 1.05, alertSpeed: 1.45, minDepth: 1, weight: 1.2 },
   DOG: { name: 'Perro Guardián', hp: 42, radius: 8, fov: TAU, viewRange: 108, speed: 1.65, alertSpeed: 3.3, minDepth: 1, weight: 1.8 },
+  ARMORED_DOG: { name: 'Mastín Blindado', hp: 92, radius: 9, armored: 0.4, fov: TAU, viewRange: 118, speed: 1.4, alertSpeed: 2.75, minDepth: 2, weight: 1.1 },
+  CYBER_DOG: { name: 'Sabueso Tesla', hp: 64, radius: 9, mech: true, empable: true, fov: TAU, viewRange: 135, speed: 1.8, alertSpeed: 3.4, minDepth: 3, weight: 1.0 },
+  BOSS: { name: 'Comandante del Sanctum', hp: 420, radius: 14, armored: 0.28, fov: 1.25, viewRange: 245, speed: 1.15, alertSpeed: 1.95, minDepth: 1, weight: 0 },
   MEDIC: { name: 'Médico de Campo', hp: 68, radius: 10, fov: 0.95, viewRange: 175, speed: 1.25, alertSpeed: 1.7, minDepth: 1, weight: 1.3 },
   CHEMIST: { name: 'Químico Tóxico', hp: 85, radius: 10, fov: 0.9, viewRange: 175, speed: 1.0, alertSpeed: 1.35, minDepth: 1, weight: 1.3 },
   FLAMER: { name: 'Lanzallamas', hp: 115, radius: 11, fov: 0.9, viewRange: 148, speed: 0.98, alertSpeed: 1.35, minDepth: 1, weight: 1.3 },
@@ -388,9 +403,21 @@ export const ENEMY_DEFS = {
   HEAVY: { name: 'Escudero Pesado', hp: 145, radius: 11, shield: true, fov: 1.0, viewRange: 180, speed: 0.9, alertSpeed: 1.15, minDepth: 2, weight: 1.1 },
 };
 
+export const BOSS_VARIANTS = [
+  { id: 'BLITZ', title: 'Kommandant Blitz', weapon: 'smg', move: 'dash', color: '#facc15', desc: 'Ráfagas MP-40 + Dash táctico' },
+  { id: 'PYRO', title: 'Barón Ignis', weapon: 'flame', move: 'advance', color: '#f97316', desc: 'Lanzallamas pesado + Anillo ígneo' },
+  { id: 'ROCKET', title: 'General Panzerfaust', weapon: 'homing', move: 'strafe', color: '#a3e635', desc: 'Mísiles dirigidos + Blindaje' },
+  { id: 'TESLA', title: 'Doktor Volt', weapon: 'tesla', move: 'dash', color: '#38bdf8', desc: 'Cañón Tesla + Descarga paralizante' },
+  { id: 'SNIPER', title: 'Fantasma K98', weapon: 'sniper', move: 'kite', color: '#e2e8f0', desc: 'Rifle perforante de precisión' },
+  { id: 'CHEMIST', title: 'Alquimista Tóxico', weapon: 'gas', move: 'strafe', color: '#84cc16', desc: 'Bombas de gas + Escopeta ácida' },
+  { id: 'SUMMONER', title: 'Ingeniero Supremo', weapon: 'drone', move: 'kite', color: '#f59e0b', desc: 'Despliega drons + Ráfaga pesada' },
+  { id: 'SUPREME', title: 'Mariscal Wolfen-Adler', weapon: 'supreme', move: 'dash', color: '#ef4444', desc: 'Mísiles guiados + Tesla + Escudo' },
+];
+
 export const COMBATANT_KINDS = new Set([
-  'PATROL', 'OFFICER', 'DOG', 'FLAMER', 'BAZOOKA', 'SNIPER', 'GRENADIER',
-  'ELITE', 'HEAVY', 'DRONE', 'MEDIC', 'CHEMIST', 'TESLA_TROOPER', 'MORTAR', 'ASSASSIN', 'ENGINEER',
+  'PATROL', 'OFFICER', 'DOG', 'ARMORED_DOG', 'CYBER_DOG', 'FLAMER', 'BAZOOKA', 'SNIPER', 'GRENADIER',
+  'ELITE', 'HEAVY', 'DRONE', 'FLAME_DRONE', 'TESLA_DRONE', 'KAMIKAZE_DRONE',
+  'MEDIC', 'CHEMIST', 'TESLA_TROOPER', 'MORTAR', 'ASSASSIN', 'ENGINEER', 'BOSS',
 ]);
 
 // ==================== SKINS PERSONALIZADAS DE OPERATIVO ====================
