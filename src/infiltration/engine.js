@@ -21,7 +21,7 @@ import {
   VIEW_W,
   WEAPON_ORDER,
   WEAPONS,
-} from './config.js?v=10';
+} from './config.js?v=11';
 import {
   pickConversationPair,
   pickEnemyIdleLine,
@@ -67,6 +67,9 @@ const PREF_DIST = {
 
 const STATIONARY_GUN = {
   TURRET: { rate: 0.06, turn: 0.06, speed: 8.8, dmg: 12, cd: 14, spread: 0.06, color: '#f87171' },
+  GUARD_TURRET: { rate: 0.065, turn: 0.065, speed: 9.2, dmg: 11, cd: 10, spread: 0.09, color: '#fbbf24' },
+  TESLA_TURRET: { rate: 0.06, turn: 0.055, speed: 9.5, dmg: 13, cd: 20, spread: 0.03, color: '#38bdf8', type: 'tesla' },
+  FLAME_TURRET: { rate: 0.07, turn: 0.06, speed: 4.8, dmg: 5, cd: 4, spread: 0.18, color: '#f97316', type: 'flame', life: 24 },
   WATCHTOWER: { rate: 0.05, turn: 0.05, speed: 9.2, dmg: 10, cd: 9, spread: 0.1, color: '#fde047' },
   MG_NEST: { rate: 0.07, turn: 0.07, speed: 9.5, dmg: 9, cd: 6, spread: 0.16, color: '#fca5a5' },
 };
@@ -1141,7 +1144,12 @@ export class InfiltrationEngine {
       this._sfx('pickup');
       p.hp = Math.min(p.maxHp, p.hp + 35);
       this._addFloatingText(prop.x, prop.y - 18, '🏥 +35 SALUD', '#34d399');
-    } else if (prop.type === 'PLANT' || prop.type === 'BUNK' || prop.type === 'STATUE') {
+    } else if (prop.type === 'FOUNTAIN') {
+      this._sfx('pickup');
+      p.stamina = Math.min(p.maxStamina, p.stamina + 35);
+      p.hp = Math.min(p.maxHp, p.hp + 10);
+      this._addFloatingText(prop.x, prop.y - 18, '⛲ AGUA FRESCA (+35 STAMINA)', '#38bdf8');
+    } else if (prop.type === 'PLANT' || prop.type === 'FERN' || prop.type === 'BUNK' || prop.type === 'STATUE') {
       this._sfx('pickup');
       const roll = Math.random();
       if (prop.type === 'STATUE' && roll < 0.5) {
@@ -2647,7 +2655,14 @@ export class InfiltrationEngine {
         if (e.kind !== ENEMY_KIND.TURRET && e.suspicion >= 1) this._triggerSectorAlarm(e.x, e.y, seen);
         e.fireCooldown--;
         if (e.fireCooldown <= 0) {
-          this._fireEnemyProjectile(e, { speed: cfg.speed, damage: cfg.dmg, color: cfg.color, spread: cfg.spread });
+          this._fireEnemyProjectile(e, {
+            speed: cfg.speed,
+            damage: cfg.dmg,
+            color: cfg.color,
+            spread: cfg.spread,
+            type: cfg.type || 'bullet',
+            life: cfg.life || 75,
+          });
           e.fireCooldown = cfg.cd;
         }
       }

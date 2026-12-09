@@ -1,4 +1,4 @@
-import { CELL, TILE_SIZE } from './config.js?v=10';
+import { CELL, TILE_SIZE } from './config.js?v=11';
 
 export function isCellOpaque(cell) {
   return (
@@ -21,7 +21,8 @@ export function isCellSolidGround(cell) {
     cell === CELL.DOOR ||
     cell === CELL.BARREL ||
     cell === CELL.BOOKSHELF ||
-    cell === CELL.LAVA
+    cell === CELL.LAVA ||
+    cell === CELL.WATER
   );
 }
 

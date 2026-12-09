@@ -13,7 +13,7 @@ import {
   VIEW_H,
   VIEW_W,
   WEAPONS,
-} from './config.js?v=10';
+} from './config.js?v=11';
 import { GAME_STATE } from './engine.js';
 
 export class InfiltrationRenderer {
@@ -238,6 +238,17 @@ export class InfiltrationRenderer {
       g.fillRect(27, 0, 3, 32);
     });
 
+    atlas[CELL.WATER] = make((g) => {
+      g.fillStyle = '#0369a1';
+      g.fillRect(0, 0, 32, 32);
+      g.fillStyle = '#0284c7';
+      g.fillRect(2, 4, 12, 5);
+      g.fillRect(16, 18, 13, 5);
+      g.fillStyle = '#38bdf8';
+      g.fillRect(5, 6, 6, 2);
+      g.fillRect(19, 20, 7, 2);
+    });
+
     this.atlasCache.set(b.id, atlas);
     return atlas;
   }
@@ -286,6 +297,9 @@ export class InfiltrationRenderer {
         if (cell === CELL.LAVA && !engine.settings?.performanceMode && (engine.frame + r * 3 + c * 5) % 40 < 14) {
           ctx.fillStyle = 'rgba(253, 224, 71, 0.35)';
           ctx.fillRect(x + 8 + ((c * 7) % 12), y + 8 + ((r * 5) % 12), 5, 5);
+        } else if (cell === CELL.WATER && !engine.settings?.performanceMode && (engine.frame + r * 4 + c * 3) % 46 < 14) {
+          ctx.fillStyle = 'rgba(186, 230, 253, 0.32)';
+          ctx.fillRect(x + 6 + ((c * 5) % 14), y + 10 + ((r * 7) % 10), 7, 2);
         }
 
         if (cell === CELL.BRICK && level.hpGrid[r][c] > 0 && level.hpGrid[r][c] < 95) {
@@ -978,6 +992,57 @@ export class InfiltrationRenderer {
         ctx.fillStyle = '#f97316';
         ctx.fillRect(x - 6, y - 2, 12, 4);
         break;
+
+      case 'FERN':
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(x - 4, y + 1, 8, 6);
+        ctx.fillStyle = '#166534';
+        ctx.beginPath();
+        ctx.arc(x - 5, y - 2, 5, 0, Math.PI * 2);
+        ctx.arc(x + 5, y - 2, 5, 0, Math.PI * 2);
+        ctx.arc(x, y - 6, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#4ade80';
+        ctx.fillRect(x - 5, y - 4, 3, 2);
+        ctx.fillRect(x + 2, y - 4, 3, 2);
+        break;
+
+      case 'CYPRESS':
+        ctx.fillStyle = '#78350f';
+        ctx.beginPath();
+        ctx.arc(x, y + 3, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#064e3b';
+        ctx.beginPath();
+        ctx.arc(x, y - 2, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#10b981';
+        ctx.beginPath();
+        ctx.arc(x - 2, y - 4, 4, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+
+      case 'FOUNTAIN':
+        ctx.fillStyle = '#475569';
+        ctx.beginPath();
+        ctx.arc(x, y, 13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#0284c7';
+        ctx.beginPath();
+        ctx.arc(x, y, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = (frame >> 2) % 2 === 0 ? '#bae6fd' : '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+
+      case 'CHAIR':
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(x - 5, y - 5, 10, 10);
+        ctx.fillStyle = '#92400e';
+        ctx.fillRect(x - 5, y - 7, 10, 3);
+        break;
     }
 
     if (isNearby) {
@@ -1386,6 +1451,48 @@ export class InfiltrationRenderer {
       ctx.fillRect(5, -5, 13, 3);
       ctx.fillRect(5, 2, 13, 3);
       ctx.restore();
+    } else if (e.kind === ENEMY_KIND.GUARD_TURRET) {
+      // Torreta tripulada con sacos terreros + soldado artillero
+      ctx.fillStyle = '#57533b';
+      ctx.beginPath();
+      ctx.arc(0, 0, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.rotate(e.facing);
+      ctx.fillStyle = '#3f6212';
+      ctx.fillRect(-9, -7, 11, 14);
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(-7, -4, 7, 8);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(2, -2.5, 16, 5);
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(14, -1.5, 4, 3);
+      ctx.restore();
+    } else if (e.kind === ENEMY_KIND.TESLA_TURRET) {
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-12, -12, 24, 24);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-11, -11, 22, 22);
+      ctx.rotate(e.facing);
+      ctx.fillStyle = '#0284c7';
+      ctx.beginPath();
+      ctx.arc(0, 0, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#e0f2fe';
+      ctx.fillRect(4, -2, 12, 4);
+      ctx.restore();
+    } else if (e.kind === ENEMY_KIND.FLAME_TURRET) {
+      ctx.fillStyle = '#450a0a';
+      ctx.fillRect(-12, -12, 24, 24);
+      ctx.strokeStyle = '#f97316';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-11, -11, 22, 22);
+      ctx.rotate(e.facing);
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(-7, -6, 12, 12);
+      ctx.fillStyle = '#f97316';
+      ctx.fillRect(4, -3, 13, 6);
+      ctx.restore();
     } else if (e.kind === ENEMY_KIND.WATCHTOWER) {
       ctx.fillStyle = '#422006';
       ctx.fillRect(-16, -16, 32, 32);
@@ -1727,6 +1834,7 @@ export class InfiltrationRenderer {
         if (cell === CELL.STEEL) ctx.fillStyle = '#334155';
         else if (cell === CELL.BRICK) ctx.fillStyle = '#b9412c';
         else if (cell === CELL.LAVA) ctx.fillStyle = '#ea580c';
+        else if (cell === CELL.WATER) ctx.fillStyle = '#0284c7';
         else if (cell === CELL.BRIDGE) ctx.fillStyle = '#a16207';
         else if (cell === CELL.DOOR) ctx.fillStyle = '#eab308';
         else if (cell === CELL.BUSH) ctx.fillStyle = '#15803d';
