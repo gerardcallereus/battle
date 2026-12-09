@@ -12,10 +12,10 @@ import {
   VIEW_H,
   VIEW_W,
   WEAPONS,
-} from './infiltration/config.js?v=14';
-import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js?v=14';
-import { NetworkRoomManager } from './infiltration/network.js?v=14';
-import { InfiltrationRenderer } from './infiltration/renderer.js?v=14';
+} from './infiltration/config.js?v=15';
+import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js?v=15';
+import { NetworkRoomManager } from './infiltration/network.js?v=15';
+import { InfiltrationRenderer } from './infiltration/renderer.js?v=15';
 
 const STORAGE_SETTINGS_KEY = 'ironEagleSettings_v1';
 const STORAGE_PROFILE_KEY = 'ironEagleProfile_v1';
@@ -624,7 +624,14 @@ net = new NetworkRoomManager({
   onHostStartMission(msg) {
     engine.localSlot = net.localSlot;
     engine.isClientMode = true;
-    engine.startRun(msg.roster || net.roster, msg.seed, true, msg.mode || GAME_MODE.CAMPAIGN, msg.teamMode || '1v1');
+    engine.startRun(
+      msg.roster || net.roster,
+      msg.seed,
+      true,
+      msg.mode || GAME_MODE.CAMPAIGN,
+      msg.teamMode || '1v1',
+      { preserveLoadout: Boolean(msg.preserveLoadout), depth: msg.depth || 1 }
+    );
     updateRoomHudPill();
   },
 
@@ -758,13 +765,30 @@ replayLoseBtn.addEventListener('click', () => {
   replayLoseBtn.blur();
   if (net.isClient) return;
   const seed = Math.floor(Math.random() * 1e9) >>> 0;
+  const opts = { preserveLoadout: true, depth: engine.depth || 1 };
   if (net.isHost) {
-    engine.startRun(net.roster, seed, true);
-    net.broadcastFromHost({ t: 'start_mission', roster: net.roster, seed });
+    engine.startRun(net.roster, seed, true, engine.gameMode, engine.raceTeamMode, opts);
+    net.broadcastFromHost({
+      t: 'start_mission',
+      roster: net.roster,
+      seed,
+      mode: engine.gameMode,
+      teamMode: engine.raceTeamMode,
+      depth: opts.depth,
+      preserveLoadout: true,
+    });
   } else {
     const nick = inputNick.value.trim() || 'ALFA';
-    engine.startRun([{ slot: 0, name: nick, color: '#4ade80', skin: userProfile.skin }], seed, true);
+    engine.startRun(
+      [{ slot: 0, name: nick, color: '#4ade80', skin: userProfile.skin }],
+      seed,
+      true,
+      engine.gameMode,
+      engine.raceTeamMode,
+      opts
+    );
   }
+  needFullHistoryBroadcast = true;
 });
 
 function toggleSound() {

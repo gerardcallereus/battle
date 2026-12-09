@@ -22,7 +22,7 @@ import {
   VIEW_W,
   WEAPON_ORDER,
   WEAPONS,
-} from './config.js?v=14';
+} from './config.js?v=15';
 import {
   pickConversationPair,
   pickEnemyIdleLine,
@@ -387,8 +387,28 @@ export class InfiltrationEngine {
     }
   }
 
+  _captureLoadouts() {
+    const map = {};
+    for (const p of this.players || []) {
+      map[p.slot] = {
+        hotbar: (p.hotbar || []).map((it) => ({ ...it })),
+        activeSlot: p.activeSlot || 0,
+        lastWeaponId: p.lastWeaponId || 'PISTOL_S',
+        unlockedWeapons: [...(p.unlockedWeapons || ['PISTOL_S'])],
+        ammoInMag: { ...(p.ammoInMag || emptyAmmo()) },
+        gadgetCharges: { ...(p.gadgetCharges || {}) },
+        abilities: [...(p.abilities || [])],
+      };
+    }
+    return map;
+  }
+
   // ==================== CICLO DE PARTIDA ====================
-  startRun(roster, runSeed, startPlaying = true, mode = GAME_MODE.CAMPAIGN, teamMode = '1v1') {
+  startRun(roster, runSeed, startPlaying = true, mode = GAME_MODE.CAMPAIGN, teamMode = '1v1', options = {}) {
+    const preserveLoadout = Boolean(options?.preserveLoadout);
+    const startDepth = Math.max(1, options?.depth || 1);
+    const savedLoadouts = preserveLoadout ? this._captureLoadouts() : null;
+
     this.runSeed = (runSeed ?? Math.floor(Math.random() * 1e9)) >>> 0;
     this.gameMode = mode || GAME_MODE.CAMPAIGN;
     this.raceTeamMode = teamMode || '1v1';
@@ -398,14 +418,29 @@ export class InfiltrationEngine {
     this.hordeTimer = 260;
     this.eagleAttackNotifyCooldown = 0;
     this.eagleAlertBanner = null;
-    this.totalKills = 0;
-    this.totalFrames = 0;
-    this.totalAlarms = 0;
-    this.totalSecrets = 0;
+    if (!preserveLoadout) {
+      this.totalKills = 0;
+      this.totalFrames = 0;
+      this.totalAlarms = 0;
+      this.totalSecrets = 0;
+    }
 
     const activeRoster = roster && roster.length > 0 ? roster : [{ slot: 0, name: 'ALFA', color: SQUAD_COLORS[0], skin: 'COMMANDO' }];
-    this.players = activeRoster.map((m) => this._createOperative(m.slot, m.name, m.color, 0, 0, m.skin));
-    this.loadLevel(1);
+    this.players = activeRoster.map((m) => {
+      const op = this._createOperative(m.slot, m.name, m.color, 0, 0, m.skin);
+      const saved = savedLoadouts?.[m.slot];
+      if (saved) {
+        op.hotbar = saved.hotbar.length > 0 ? saved.hotbar : op.hotbar;
+        op.activeSlot = Math.min(saved.activeSlot, op.hotbar.length - 1);
+        op.lastWeaponId = saved.lastWeaponId;
+        op.unlockedWeapons = saved.unlockedWeapons;
+        op.ammoInMag = saved.ammoInMag;
+        op.gadgetCharges = { ...op.gadgetCharges, ...saved.gadgetCharges };
+        op.abilities = saved.abilities;
+      }
+      return op;
+    });
+    this.loadLevel(startDepth);
     this.state = startPlaying ? GAME_STATE.PLAYING : GAME_STATE.BRIEFING;
     if (startPlaying && this.player) {
       if (this.gameMode === GAME_MODE.EAGLE_RACE) {
