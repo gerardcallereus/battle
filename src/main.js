@@ -7,18 +7,36 @@ import {
   GADGETS,
   GAME_MODE,
   MAX_CAMPAIGN_LEVEL,
+  META_MILESTONES,
   OPERATIVE_SKINS,
+  RACE_SHOP_ITEMS,
   SKIN_ORDER,
   VIEW_H,
   VIEW_W,
   WEAPONS,
-} from './infiltration/config.js?v=16';
-import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js?v=16';
-import { NetworkRoomManager } from './infiltration/network.js?v=16';
-import { InfiltrationRenderer } from './infiltration/renderer.js?v=16';
+} from './infiltration/config.js?v=17';
+import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js?v=17';
+import { NetworkRoomManager } from './infiltration/network.js?v=17';
+import { InfiltrationRenderer } from './infiltration/renderer.js?v=17';
 
 const STORAGE_SETTINGS_KEY = 'ironEagleSettings_v1';
 const STORAGE_PROFILE_KEY = 'ironEagleProfile_v1';
+const STORAGE_META_KEY = 'ironEagleMeta_v1';
+
+function loadMetaProgress() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(STORAGE_META_KEY) || '{}');
+    return { maxDepth: raw.maxDepth || 0, campaignsWon: raw.campaignsWon || 0 };
+  } catch {
+    return { maxDepth: 0, campaignsWon: 0 };
+  }
+}
+function recordMetaProgress(depth, won = false) {
+  const cur = loadMetaProgress();
+  cur.maxDepth = Math.max(cur.maxDepth, depth);
+  if (won) cur.campaignsWon++;
+  try { localStorage.setItem(STORAGE_META_KEY, JSON.stringify(cur)); } catch {}
+}
 
 const BIOME_ICONS = {
   FOREST: '🌲', SNOW: '❄️', DESERT: '🏜️', JUNGLE: '🌴',
@@ -290,15 +308,21 @@ function renderRosterUI(roster, localSlot) {
     if (member.isHost) tags.push('HOST');
     if (member.slot === localSlot) tags.push('TÚ');
     const tagStr = tags.length > 0 ? ` (${tags.join(' · ')})` : '';
-    const team = member.slot % 2 === 0 ? 'A' : 'B';
+    const team = member.team || (member.slot % 2 === 0 ? 'A' : 'B');
     const teamBadge = isVersus
-      ? `<span style="margin-left:6px;padding:1px 6px;border-radius:4px;font-size:11px;font-weight:700;background:${team === 'A' ? 'rgba(59,130,246,0.22)' : 'rgba(239,68,68,0.22)'};color:${team === 'A' ? '#93c5fd' : '#fca5a5'}">${team === 'A' ? '🔵 EQ.A' : '🔴 EQ.B'}</span>`
+      ? (member.slot === localSlot
+          ? `<button type="button" class="team-toggle-btn" data-next-team="${team === 'A' ? 'B' : 'A'}" title="Cambiar de equipo">${team === 'A' ? '🔵 EQ.A ⇄' : '🔴 EQ.B ⇄'}</button>`
+          : `<span style="margin-left:6px;padding:1px 6px;border-radius:4px;font-size:11px;font-weight:700;background:${team === 'A' ? 'rgba(59,130,246,0.22)' : 'rgba(239,68,68,0.22)'};color:${team === 'A' ? '#93c5fd' : '#fca5a5'}">${team === 'A' ? '🔵 EQ.A' : '🔴 EQ.B'}</span>`)
       : '';
     const sk = OPERATIVE_SKINS[member.skin] || OPERATIVE_SKINS.COMMANDO;
     li.innerHTML = `
       <span><span class="roster-dot" style="background:${sk.coat}"></span><strong>${member.name}</strong>${tagStr}${teamBadge}</span>
       <span style="color:#cbd5e1">${sk.badge} ${sk.name}</span>
     `;
+    const tBtn = li.querySelector('.team-toggle-btn');
+    if (tBtn) {
+      tBtn.addEventListener('click', () => net.setLocalTeam(tBtn.dataset.nextTeam));
+    }
     rosterList.appendChild(li);
   }
 }
@@ -322,10 +346,29 @@ const uiCallbacks = {
   onStateChange(eng) {
     briefingModal.classList.toggle('hidden', eng.state !== GAME_STATE.BRIEFING);
     pauseModal.classList.toggle('hidden', eng.state !== GAME_STATE.PAUSED);
-    levelClearModal.classList.toggle('hidden', eng.state !== GAME_STATE.LEVEL_CLEAR);
+    levelClearModal.classList.toggle('hidden', eng.state !== GAME_STATE.LEVEL_CLEAR && eng.state !== GAME_STATE.RACE_SHOP);
     defeatModal.classList.toggle('hidden', eng.state !== GAME_STATE.DEFEAT);
 
-    if (eng.state === GAME_STATE.LEVEL_CLEAR) {
+    if (eng.state === GAME_STATE.RACE_SHOP) {
+      const secsLeft = Math.max(0, Math.ceil((eng.raceShopTimer || 0) / 60));
+      const pts = eng.racePoints?.[eng.localSlot] || 0;
+      clearTitle.innerHTML = `🛒 TIENDA TÁCTICA <span>Bo3</span>`;
+      clearNextBiome.textContent = `Rondas: 🔵 Eq.A ${eng.raceRounds?.A || 0} - ${eng.raceRounds?.B || 0} 🔴 Eq.B · Puntos: ${pts} · Siguiente ronda en ${secsLeft}s`;
+      const shopBtns = RACE_SHOP_ITEMS.map((it) => `
+        <button type="button" class="race-shop-btn" data-shop-id="${it.id}" ${pts < it.cost ? 'disabled' : ''}>
+          ${it.label} (${it.cost} pts)
+        </button>
+      `).join('');
+      clearStats.innerHTML = `<div class="race-shop-grid">${shopBtns}</div>`;
+      clearStats.querySelectorAll('.race-shop-btn').forEach((btn) => {
+        btn.addEventListener('click', () => eng.buyRaceShopItem(eng.localSlot, btn.dataset.shopId));
+      });
+      nextLevelBtn.textContent = '▶ SIGUIENTE RONDA AHORA';
+      nextLevelBtn.classList.toggle('hidden', Boolean(net && net.isClient));
+    } else if (eng.state === GAME_STATE.LEVEL_CLEAR) {
+      if (eng.gameMode === GAME_MODE.CAMPAIGN) {
+        recordMetaProgress(eng.depth, eng.depth >= MAX_CAMPAIGN_LEVEL);
+      }
       const secs = (eng.levelFrames / 60).toFixed(1);
       if (eng.gameMode === GAME_MODE.EAGLE_RACE) {
         const w = eng.raceWinner || { name: 'OPERATIVO', team: 'A' };
@@ -682,7 +725,8 @@ startSoloBtn.addEventListener('click', () => {
   const nick = inputNick.value.trim() || 'ALFA';
   const seed = Math.floor(Math.random() * 1e9) >>> 0;
   const { mode, teamMode } = parseSelectedMode(cfgGameMode.value);
-  engine.startRun([{ slot: 0, name: nick, color: '#4ade80', skin: userProfile.skin }], seed, true, mode, teamMode);
+  const meta = loadMetaProgress();
+  engine.startRun([{ slot: 0, name: nick, color: '#4ade80', skin: userProfile.skin }], seed, true, mode, teamMode, { metaMaxDepth: meta.maxDepth });
 });
 
 createRoomBtn.addEventListener('click', () => {
@@ -749,6 +793,11 @@ resumeBtn.addEventListener('click', () => {
 nextLevelBtn.addEventListener('click', () => {
   nextLevelBtn.blur();
   if (net.isClient) return;
+  if (engine.state === GAME_STATE.RACE_SHOP) {
+    engine.startNextRaceRound();
+    needFullHistoryBroadcast = true;
+    return;
+  }
   if (engine.gameMode === GAME_MODE.EAGLE_RACE || engine.depth >= MAX_CAMPAIGN_LEVEL) {
     const seed = Math.floor(Math.random() * 1e9) >>> 0;
     const roster = net.isHost ? net.roster : [{ slot: 0, name: inputNick.value.trim() || 'ALFA', color: '#4ade80', skin: userProfile.skin }];
@@ -844,6 +893,59 @@ canvas.addEventListener(
   },
   { passive: false }
 );
+
+const cfgMusicEnabled = document.getElementById('cfgMusicEnabled');
+const cfgExtractionMode = document.getElementById('cfgExtractionMode');
+if (cfgMusicEnabled) {
+  cfgMusicEnabled.checked = userSettings.musicEnabled !== false;
+  cfgMusicEnabled.addEventListener('change', () => {
+    userSettings.musicEnabled = cfgMusicEnabled.checked;
+    saveSettings();
+    engine.applySettings(userSettings);
+  });
+}
+if (cfgExtractionMode) {
+  cfgExtractionMode.checked = userSettings.extractionMode !== false;
+  cfgExtractionMode.addEventListener('change', () => {
+    userSettings.extractionMode = cfgExtractionMode.checked;
+    saveSettings();
+    engine.applySettings(userSettings);
+  });
+}
+
+// Controles táctiles en dispositivos móviles/tablets
+const touchControls = document.getElementById('touchControls');
+const touchPadMove = document.getElementById('touchPadMove');
+const touchBtnShoot = document.getElementById('touchBtnShoot');
+const touchBtnInteract = document.getElementById('touchBtnInteract');
+const touchBtnMelee = document.getElementById('touchBtnMelee');
+const touchBtnDash = document.getElementById('touchBtnDash');
+const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+if (touchControls && isTouchDevice) {
+  touchControls.classList.remove('hidden');
+  engine.touchInput = { mx: 0, my: 0, useHeld: false, useJust: false };
+  if (touchPadMove) {
+    const updatePad = (ev) => {
+      const t = ev.touches[0];
+      if (!t) return;
+      const rect = touchPadMove.getBoundingClientRect();
+      const dx = t.clientX - (rect.left + rect.width / 2);
+      const dy = t.clientY - (rect.top + rect.height / 2);
+      const len = Math.hypot(dx, dy) || 1;
+      const clamped = Math.min(1, len / (rect.width * 0.45));
+      engine.touchInput.mx = (dx / len) * clamped;
+      engine.touchInput.my = (dy / len) * clamped;
+    };
+    touchPadMove.addEventListener('touchstart', (e) => { e.preventDefault(); updatePad(e); }, { passive: false });
+    touchPadMove.addEventListener('touchmove', (e) => { e.preventDefault(); updatePad(e); }, { passive: false });
+    touchPadMove.addEventListener('touchend', () => { engine.touchInput.mx = 0; engine.touchInput.my = 0; });
+  }
+  touchBtnShoot?.addEventListener('touchstart', (e) => { e.preventDefault(); engine.touchInput.useHeld = true; engine.touchInput.useJust = true; }, { passive: false });
+  touchBtnShoot?.addEventListener('touchend', () => { engine.touchInput.useHeld = false; });
+  touchBtnInteract?.addEventListener('touchstart', (e) => { e.preventDefault(); engine.justPressed.add('KeyE'); }, { passive: false });
+  touchBtnMelee?.addEventListener('touchstart', (e) => { e.preventDefault(); engine.justPressed.add('KeyV'); }, { passive: false });
+  touchBtnDash?.addEventListener('touchstart', (e) => { e.preventDefault(); engine.justPressed.add('Space'); }, { passive: false });
+}
 
 const STEP = 1000 / 60;
 let lastTime = performance.now();

@@ -118,8 +118,48 @@ class TacticalAudio {
   }
 
   playDash() {
-    this._noise(0.09, 650, 0.07, 0, 'bandpass');
-    this._tone(220, 0.08, 'sine', 0.05, 0, 420);
+    this._noise(0.08, 600, 0.08);
+    this._tone(210, 0.08, 'sine', 0.05, 0, 340);
+  }
+
+  playBackstab() {
+    this._noise(0.09, 2400, 0.14, 0, 'highpass');
+    this._tone(480, 0.09, 'triangle', 0.09, 0, 140);
+  }
+
+  playHackSuccess() {
+    this._tone(520, 0.06, 'sine', 0.07, 0);
+    this._tone(780, 0.08, 'sine', 0.08, 0.07);
+    this._tone(1040, 0.11, 'triangle', 0.08, 0.14);
+  }
+
+  playLockpickTick() {
+    this._tone(920, 0.03, 'square', 0.035, 0, 720);
+  }
+
+  playMissileLock() {
+    this._tone(880, 0.07, 'sawtooth', 0.06, 0, 1100);
+  }
+
+  updateMusic(state, frame, enabled = true) {
+    if (!enabled || this.muted || this.volume <= 0 || !this.ctx) return;
+    // Pulso rítmico adaptativo cada 18 o 12 frames según tensión
+    const step = state === 'ALARM' || state === 'BOSS' || state === 'EXTRACT' ? 14 : 28;
+    if (frame % step !== 0) return;
+    const beat = Math.floor(frame / step) % 8;
+    if (state === 'HIDDEN') {
+      const notes = [110, 0, 130.8, 0, 98, 0, 110, 0];
+      const f = notes[beat];
+      if (f > 0) this._tone(f, 0.18, 'sine', 0.018);
+    } else if (state === 'SUSPICIOUS') {
+      const notes = [130.8, 146.8, 0, 130.8, 164.8, 0, 146.8, 0];
+      const f = notes[beat];
+      if (f > 0) this._tone(f, 0.14, 'triangle', 0.025);
+    } else {
+      const bass = [110, 110, 146.8, 130.8, 110, 164.8, 146.8, 130.8];
+      this._tone(bass[beat], 0.11, 'sawtooth', 0.028, 0, bass[beat] * 0.92);
+      if (beat % 2 === 0) this._noise(0.03, 2800, 0.018, 0, 'highpass');
+    }
   }
 
   playReload() {

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OPERACIÓN ÁGUILA DE HIERRO — Infiltración Táctica Co-op</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23111827'/%3E%3Cpath d='M16 4l4 8 8 2-6 6 2 8-8-4-8 4 2-8-6-6 8-2z' fill='%23f59e0b'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="style.css?v=16" />
+  <link rel="stylesheet" href="style.css?v=17" />
   <script src="./vendor/peerjs.min.js"></script>
 </head>
 <body>
@@ -246,6 +246,16 @@
               <input id="cfgPerfMode" type="checkbox" />
               <span>⚡ Modo Ligero / Fluido (Máximo FPS)</span>
             </label>
+
+            <label class="setting-check">
+              <input id="cfgMusicEnabled" type="checkbox" checked />
+              <span>🎵 Música Táctica Adaptativa</span>
+            </label>
+
+            <label class="setting-check">
+              <input id="cfgExtractionMode" type="checkbox" checked />
+              <span>🚁 Extracción (25s) tras destruir Águila (N4+)</span>
+            </label>
           </div>
         </div>
       </section>
@@ -271,8 +281,19 @@
         <div class="kicker">ESCUADRA ABATIDA</div>
         <h2 class="title-main defeat-text">OPERACIÓN FINALIZADA</h2>
         <div id="defeatStats" class="stats-box"></div>
-        <button id="replayLoseBtn" class="cta-btn danger-btn" type="button">↻ NUEVA CAMPAÑA DESDE INCURSIÓN 1</button>
+        <button id="replayLoseBtn" class="cta-btn danger-btn" type="button">↻ REINTENTAR NIVEL (CONSERVAR ARMAS)</button>
       </section>
+    </div>
+
+    <!-- Controles táctiles automáticos para móvil/tablet -->
+    <div id="touchControls" class="touch-controls hidden" aria-hidden="true">
+      <div id="touchPadMove" class="touch-pad">🕹️</div>
+      <div class="touch-actions">
+        <button id="touchBtnShoot" class="touch-btn" type="button">🔥</button>
+        <button id="touchBtnInteract" class="touch-btn" type="button">E</button>
+        <button id="touchBtnMelee" class="touch-btn" type="button">🗡️</button>
+        <button id="touchBtnDash" class="touch-btn" type="button">💨</button>
+      </div>
     </div>
 
     <!-- Cinturón táctico de 10 ranuras (teclas 1..9 y 0) para armas y objetos -->
@@ -282,6 +303,6 @@
     <footer id="controlsBar" class="controls-bar"></footer>
   </main>
 
-  <script type="module" src="src/main.js?v=16"></script>
+  <script type="module" src="src/main.js?v=17"></script>
 </body>
 </html>

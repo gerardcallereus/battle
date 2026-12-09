@@ -9,7 +9,7 @@ import {
   MAX_CAMPAIGN_LEVEL,
   PROP_TYPES,
   TILE_SIZE,
-} from './config.js?v=16';
+} from './config.js?v=17';
 import { computeBestOpenDirection, isWalkSegmentClear } from './los.js';
 
 // Generador procedural de Fortaleses Úniques (en U, L, Circular, Illes amb Ponts, Creu i Ziga-zaga)
@@ -952,12 +952,12 @@ export function generateLevel(depth, seed) {
 
   // 2.5) Cada habitació temàtica accessible té almenys 1 enemic coherent amb la sala!
   const roomEnemyByTheme = {
-    OFFICE: [ENEMY_KIND.OFFICER, ENEMY_KIND.PATROL, ENEMY_KIND.RIFLE],
-    LIBRARY: [ENEMY_KIND.PATROL, ENEMY_KIND.SNIPER, ENEMY_KIND.RIFLE],
-    BARRACKS: [ENEMY_KIND.HEAVY, ENEMY_KIND.SHOTGUN, ENEMY_KIND.ARMORED_DOG],
-    RADIO_LAB: [ENEMY_KIND.SCIENTIST, ENEMY_KIND.TESLA_DRONE, ENEMY_KIND.SCOUT],
+    OFFICE: [ENEMY_KIND.OFFICER, ENEMY_KIND.PATROL],
+    LIBRARY: [ENEMY_KIND.PATROL, ENEMY_KIND.SNIPER],
+    BARRACKS: [ENEMY_KIND.HEAVY, ENEMY_KIND.ELITE, ENEMY_KIND.ARMORED_DOG],
+    RADIO_LAB: [ENEMY_KIND.ENGINEER, ENEMY_KIND.TESLA_DRONE, ENEMY_KIND.CHEMIST],
     GARDEN: [ENEMY_KIND.DOG, ENEMY_KIND.CYBER_DOG, ENEMY_KIND.SNIPER],
-    MESS_HALL: [ENEMY_KIND.FLAMER, ENEMY_KIND.SMG, ENEMY_KIND.PATROL],
+    MESS_HALL: [ENEMY_KIND.FLAMER, ENEMY_KIND.GRENADIER, ENEMY_KIND.PATROL],
     ARMORY: [ENEMY_KIND.HEAVY, ENEMY_KIND.ARMORED_DOG, ENEMY_KIND.BAZOOKA],
   };
   for (const rm of rooms) {
@@ -969,6 +969,30 @@ export function generateLevel(depth, seed) {
     const spot = findSmartSpot(rm.r0, rm.r1, rm.c0, rm.c1, 28);
     if (spot) {
       spawnEnemy(kind, rm.sector, { pos: spot.pos, bestAngle: spot.bestAngle });
+    }
+  }
+
+  // 2.8) Objectius secundaris opcionals (Antenes de Ràdio, Presoners, Plànols Secrets)
+  const objectives = [];
+  const objKinds = ['RADIO_ANTENNA', 'PRISONER', 'SECRET_DOCS'];
+  const candidateRooms = rooms.filter(
+    (rm) => reachable[rm.r0]?.[rm.c0] && Math.hypot(rm.c0 - spawnC, rm.r0 - spawnR) >= 9
+  );
+  for (let i = 0; i < Math.min(2, candidateRooms.length); i++) {
+    const rm = candidateRooms[(i * 3 + depth) % candidateRooms.length];
+    const kind = objKinds[(depth + i) % objKinds.length];
+    const spot = findSmartSpot(rm.r0, rm.r1, rm.c0, rm.c1, 16);
+    if (spot) {
+      objectives.push({
+        id: `obj_${i + 1}`,
+        kind,
+        sector: rm.sector,
+        x: spot.pos.x,
+        y: spot.pos.y,
+        hp: kind === 'RADIO_ANTENNA' ? 70 : 0,
+        maxHp: kind === 'RADIO_ANTENNA' ? 70 : 0,
+        completed: false,
+      });
     }
   }
 
@@ -1018,6 +1042,7 @@ export function generateLevel(depth, seed) {
     eagleCore,
     doors,
     switches,
+    objectives,
     rooms,
     numSectors: Math.max(1, doors.length),
     mapRevealed: false,
@@ -1395,6 +1420,7 @@ export function generateRaceArena(seed, teamMode = '1v1') {
     eagleCore,
     doors: [],
     switches,
+    objectives: [],
     rooms: [],
     numSectors: 1,
     mapRevealed: true,

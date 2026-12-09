@@ -15,14 +15,17 @@ import {
   GAME_MODE,
   LOOT_TYPES,
   MAX_CAMPAIGN_LEVEL,
+  META_MILESTONES,
+  OBJECTIVE_TYPES,
   PICKUP_TYPES,
   PROP_TYPES,
+  RACE_SHOP_ITEMS,
   TILE_SIZE,
   VIEW_H,
   VIEW_W,
   WEAPON_ORDER,
   WEAPONS,
-} from './config.js?v=16';
+} from './config.js?v=17';
 import {
   pickConversationPair,
   pickEnemyIdleLine,
@@ -49,6 +52,7 @@ export const GAME_STATE = {
   BRIEFING: 'BRIEFING',
   PLAYING: 'PLAYING',
   PAUSED: 'PAUSED',
+  RACE_SHOP: 'RACE_SHOP',
   LEVEL_CLEAR: 'LEVEL_CLEAR',
   DEFEAT: 'DEFEAT',
 };
@@ -413,6 +417,9 @@ export class InfiltrationEngine {
     this.gameMode = mode || GAME_MODE.CAMPAIGN;
     this.raceTeamMode = teamMode || '1v1';
     this.raceDamage = { A: 0, B: 0 };
+    this.raceRounds = { A: 0, B: 0 };
+    this.racePoints = {};
+    this.raceShopTimer = 0;
     this.raceWinner = null;
     this.hordeWave = 1;
     this.hordeTimer = 260;
@@ -426,8 +433,18 @@ export class InfiltrationEngine {
     }
 
     const activeRoster = roster && roster.length > 0 ? roster : [{ slot: 0, name: 'ALFA', color: SQUAD_COLORS[0], skin: 'COMMANDO' }];
+    const metaMaxDepth = options?.metaMaxDepth || 0;
     this.players = activeRoster.map((m) => {
       const op = this._createOperative(m.slot, m.name, m.color, 0, 0, m.skin);
+      if (m.team === 'A' || m.team === 'B') op.team = m.team;
+      if (!preserveLoadout && metaMaxDepth > 0) {
+        if (metaMaxDepth >= 5) op.armor = Math.min(op.maxArmor, op.armor + 15);
+        if (metaMaxDepth >= 10) {
+          op.gadgetCharges.C4 = (op.gadgetCharges.C4 || 0) + 1;
+          op.gadgetCharges.EMP = (op.gadgetCharges.EMP || 0) + 1;
+        }
+        if (metaMaxDepth >= 20) op.damageMult = +(op.damageMult + 0.15).toFixed(2);
+      }
       const saved = savedLoadouts?.[m.slot];
       if (saved) {
         op.hotbar = saved.hotbar.length > 0 ? saved.hotbar : op.hotbar;
@@ -471,7 +488,7 @@ export class InfiltrationEngine {
         const corner = this.level.spawnPoints[op.slot % this.level.spawnPoints.length];
         op.x = corner.x;
         op.y = corner.y;
-        op.team = op.slot % 2 === 0 ? 'A' : 'B';
+        if (op.team !== 'A' && op.team !== 'B') op.team = op.slot % 2 === 0 ? 'A' : 'B';
         op.invulnTimer = 90;
       } else {
         const off = SPAWN_OFFSETS[op.slot % SPAWN_OFFSETS.length];
@@ -511,7 +528,13 @@ export class InfiltrationEngine {
     this.levelAlarms = 0;
     this.levelSecrets = 0;
     this.alarmTimer = 0;
+    this.sectorAlarms = {};
     this.globalAlert = ALERT_STATE.HIDDEN;
+    this.extractionActive = false;
+    this.extractionTimer = 0;
+    this.missileLockWarning = 0;
+    this.activeBoss = null;
+    this.noiseRings = [];
     this.keycards = 0;
     this.levelClearTimer = 0;
     this.brokenTileHistory = [];
@@ -599,6 +622,100 @@ export class InfiltrationEngine {
     this.state = GAME_STATE.PLAYING;
     this.sayPlayer(this.player, pickPlayerLine('LEVEL_START', this.level.biomeId), 210);
     this.ui?.onStateChange(this);
+  }
+
+  startNextRaceRound() {
+    this.runSeed = (this.runSeed + 9973) >>> 0;
+    this.raceDamage = { A: 0, B: 0 };
+    this.raceWinner = null;
+    this.loadLevel(1);
+    this.state = GAME_STATE.PLAYING;
+    this.ui?.onStateChange(this);
+  }
+
+  buyRaceShopItem(slot, itemId) {
+    const p = this.players.find((pl) => pl.slot === slot);
+    const item = RACE_SHOP_ITEMS.find((it) => it.id === itemId);
+    if (!p || !item) return false;
+    const pts = this.racePoints[slot] || 0;
+    if (pts < item.cost) return false;
+    this.racePoints[slot] = pts - item.cost;
+    if (item.kind === 'weapon') {
+      if (!p.unlockedWeapons.includes(item.id)) p.unlockedWeapons.push(item.id);
+      p.ammoInMag[item.id] = WEAPONS[item.id].magSize;
+      this.ensureHotbarEntry(p, 'weapon', item.id, true);
+    } else if (item.id === 'ARMOR_50') {
+      p.armor = Math.min(p.maxArmor, p.armor + 50);
+    } else if (item.id === 'FRAG_2') {
+      p.gadgetCharges.FRAG = (p.gadgetCharges.FRAG || 0) + 2;
+      this.ensureHotbarEntry(p, 'gadget', 'FRAG', false);
+    } else if (item.id === 'MED_1') {
+      p.gadgetCharges.MED_PEN = (p.gadgetCharges.MED_PEN || 0) + 1;
+      this.ensureHotbarEntry(p, 'gadget', 'MED_PEN', false);
+    }
+    this._sfx('loot');
+    this.ui?.onStateChange(this);
+    return true;
+  }
+
+  _completeObjective(p, obj) {
+    if (!obj || obj.completed) return;
+    obj.completed = true;
+    this.levelSecrets++;
+    this.totalSecrets++;
+    this._sfx('loot');
+    this._spawnParticles(obj.x, obj.y, '#4ade80', 18, 2.6);
+    if (obj.kind === 'RADIO_ANTENNA') {
+      p.armor = Math.min(p.maxArmor, p.armor + 25);
+      this.grantRandomAbility(p, obj);
+      this._addFloatingText(obj.x, obj.y - 20, '📡 ¡ANTENA SABOTEADA! +25 ESCUDO', '#4ade80');
+    } else if (obj.kind === 'PRISONER') {
+      p.hp = Math.min(p.maxHp, p.hp + 35);
+      for (const id of p.unlockedWeapons) p.ammoInMag[id] = WEAPONS[id].magSize;
+      this._addFloatingText(obj.x, obj.y - 20, '🧑‍✈️ ¡PRISIONERO RESCATADO! +35 HP & MUNICIÓN', '#38bdf8');
+    } else {
+      this.keycards++;
+      p.gadgetCharges.FRAG = (p.gadgetCharges.FRAG || 0) + 1;
+      p.gadgetCharges.EMP = (p.gadgetCharges.EMP || 0) + 1;
+      this._addFloatingText(obj.x, obj.y - 20, '🗂️ ¡PLANOS ROBADOS! +TARJETA & GADGETS', '#facc15');
+    }
+  }
+
+  _performMeleeBackstab(p) {
+    p.meleeCooldown = 26;
+    const hitX = p.x + Math.cos(p.aimAngle) * 20;
+    const hitY = p.y + Math.sin(p.aimAngle) * 20;
+    let bestIdx = -1;
+    let bestD = 34;
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (CAMERA_KINDS.has(e.kind) || e.kind === ENEMY_KIND.LASER) continue;
+      const d = Math.hypot(e.x - hitX, e.y - hitY);
+      if (d < bestD) {
+        bestD = d;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx !== -1) {
+      const e = this.enemies[bestIdx];
+      const def = ENEMY_DEFS[e.kind];
+      const toPlayer = Math.atan2(p.y - e.y, p.x - e.x);
+      const isBehind = Math.abs(angleDiff(e.facing, toPlayer)) > 1.45 || e.aiState === 'PATROL';
+      if (!def.mech && !e.isBoss && isBehind) {
+        sfx.playBackstab();
+        this._spawnBloodSplatter(e.x, e.y, 1.4);
+        this._addFloatingText(e.x, e.y - 20, '🗡️ ¡BAJA SILENCIOSA!', '#4ade80');
+        this._killEnemy(bestIdx, p.slot);
+        return;
+      }
+      e.hp -= 44;
+      this._sfx('ping');
+      this._spawnParticles(e.x, e.y, '#f87171', 8, 2.2);
+      if (e.hp <= 0) this._killEnemy(bestIdx, p.slot);
+    } else {
+      this._sfx('dash');
+      this._spawnParticles(hitX, hitY, '#cbd5e1', 4, 1.4);
+    }
   }
 
   syncRosterOperatives(roster) {
@@ -761,7 +878,7 @@ export class InfiltrationEngine {
     const p = this.player;
     const isMouseMode = this.settings.controlScheme === 'wasd_mouse';
 
-    // 1. MOVIMIENTO: WASD en modo Ratón, o Flechas en modo Mira Circular
+    // 1. MOVIMIENTO: WASD en modo Ratón, o Flechas en modo Mira Circular (+ Gamepad / Touch)
     let mx = 0;
     let my = 0;
     if (isMouseMode) {
@@ -775,9 +892,30 @@ export class InfiltrationEngine {
       if (this.keys.has('ArrowLeft')) mx -= 1;
       if (this.keys.has('ArrowRight')) mx += 1;
     }
-    if (mx !== 0 && my !== 0) {
-      mx *= Math.SQRT1_2;
-      my *= Math.SQRT1_2;
+    if (this.touchInput && (Math.abs(this.touchInput.mx) > 0.1 || Math.abs(this.touchInput.my) > 0.1)) {
+      mx = this.touchInput.mx;
+      my = this.touchInput.my;
+    }
+    let gpSprint = false, gpDash = false, gpUse = false, gpInteract = false, gpMelee = false, gpReload = false;
+    const gps = typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : null;
+    const gp = gps ? Array.from(gps).find((g) => g && g.connected) : null;
+    if (gp) {
+      if (Math.abs(gp.axes[0]) > 0.2) mx = gp.axes[0];
+      if (Math.abs(gp.axes[1]) > 0.2) my = gp.axes[1];
+      if (p && (Math.abs(gp.axes[2]) > 0.25 || Math.abs(gp.axes[3]) > 0.25)) {
+        p.aimAngle = Math.atan2(gp.axes[3], gp.axes[2]);
+      }
+      gpSprint = Boolean(gp.buttons[10]?.pressed || gp.buttons[4]?.pressed);
+      gpUse = Boolean(gp.buttons[7]?.pressed || gp.buttons[0]?.pressed);
+      gpDash = Boolean(gp.buttons[1]?.pressed);
+      gpInteract = Boolean(gp.buttons[2]?.pressed);
+      gpReload = Boolean(gp.buttons[3]?.pressed);
+      gpMelee = Boolean(gp.buttons[5]?.pressed);
+    }
+    const mag = Math.hypot(mx, my);
+    if (mag > 1) {
+      mx /= mag;
+      my /= mag;
     }
 
     // 2. MIRA 360°: Ratón libre en modo wasd_mouse, o A/D círculo + W/S radio en modo teclado
@@ -825,26 +963,29 @@ export class InfiltrationEngine {
     }
 
     const pa = this.pendingClientActions;
-    const useHeld = this.keys.has('KeyQ') || this.mouse.leftDown;
+    const useHeld = this.keys.has('KeyQ') || this.mouse.leftDown || gpUse || Boolean(this.touchInput?.useHeld);
 
     const pkt = {
       mx, my,
       aimAngle: p ? p.aimAngle : -Math.PI / 2,
       aimOffX: p ? p.aimOffX : 0,
       aimOffY: p ? p.aimOffY : -92,
-      sprint: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
+      sprint: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || gpSprint,
       useHeld,
-      dash: consumePending ? pa.dash : this._consume('Space') || this._consume('KeyC'),
-      useJust: consumePending ? pa.useJust : this._consume('KeyQ') || this.mouse.leftJust,
+      dash: consumePending ? pa.dash : this._consume('Space') || this._consume('KeyC') || gpDash,
+      useJust: consumePending ? pa.useJust : this._consume('KeyQ') || this.mouse.leftJust || gpUse || Boolean(this.touchInput?.useJust),
       altGadgetJust: consumePending
         ? pa.altGadgetJust
         : this._consume('KeyG') || this._consume('KeyX') || this.mouse.rightJust,
-      reload: consumePending ? pa.reload : this._consume('KeyR'),
-      interact: consumePending ? pa.interact : this._consume('KeyE') || this._consume('KeyF'),
+      reload: consumePending ? pa.reload : this._consume('KeyR') || gpReload,
+      interact: consumePending ? pa.interact : this._consume('KeyE') || this._consume('KeyF') || gpInteract,
+      meleeJust: consumePending ? pa.meleeJust : this._consume('KeyV') || gpMelee,
+      interactHeld: this.keys.has('KeyE') || gpInteract,
       activeSlot: p ? p.activeSlot : 0,
     };
+    if (this.touchInput) this.touchInput.useJust = false;
     if (consumePending) {
-      pa.dash = pa.useJust = pa.altGadgetJust = pa.reload = pa.interact = false;
+      pa.dash = pa.useJust = pa.altGadgetJust = pa.reload = pa.interact = pa.meleeJust = false;
     }
     return pkt;
   }
@@ -887,6 +1028,17 @@ export class InfiltrationEngine {
         this.state = GAME_STATE.PLAYING;
         this.ui?.onStateChange(this);
       }
+      this._clearFrameInputs();
+      return;
+    }
+
+    if (this.state === GAME_STATE.RACE_SHOP) {
+      this._updateEffects();
+      this.raceShopTimer--;
+      if (this.raceShopTimer <= 0 && !remoteInputsMap?.isClient) {
+        this.startNextRaceRound();
+      }
+      this.ui?.onHudUpdate(this);
       this._clearFrameInputs();
       return;
     }
@@ -958,6 +1110,42 @@ export class InfiltrationEngine {
     this._updateEffects();
     this._updateCamera();
 
+    // Avís de míssil teledirigit i barra de Boss + música adaptativa
+    const lp = this.player;
+    this.missileLockWarning = lp && this.bullets.some(
+      (b) => b.homing && !b.fromPlayer && Math.hypot(b.x - lp.x, b.y - lp.y) < 260
+    ) ? 1 : 0;
+    if (this.missileLockWarning && this.frame % 36 === 0) sfx.playMissileLock();
+    this.activeBoss = lp
+      ? this.enemies.find((e) => e.isBoss && e.hp > 0 && (Math.hypot(e.x - lp.x, e.y - lp.y) < 340 || e.aiState === 'ALERT')) || null
+      : null;
+    const musicMode = this.extractionActive ? 'EXTRACT' : this.activeBoss ? 'BOSS' : this.globalAlert;
+    sfx.updateMusic(musicMode, this.frame, this.settings.musicEnabled !== false);
+
+    // Extracció activa (25s per tornar al punt d'inici Sud)
+    if (this.extractionActive) {
+      this.extractionTimer--;
+      const extracted = this.players.some(
+        (op) => !op.downed && Math.hypot(op.x - this.level.playerSpawn.x, op.y - this.level.playerSpawn.y) <= 56
+      );
+      if (extracted) {
+        this.extractionActive = false;
+        this.state = GAME_STATE.LEVEL_CLEAR;
+        this.levelClearTimer = this.depth >= MAX_CAMPAIGN_LEVEL ? 0 : LEVEL_CLEAR_FRAMES;
+        this._sfx('victory');
+        this.ui?.onStateChange(this);
+      } else if (this.extractionTimer <= 0) {
+        this.extractionActive = false;
+        this.state = GAME_STATE.DEFEAT;
+        this.totalFrames += this.levelFrames;
+        this._sfx('defeat');
+        this.ui?.onStateChange(this);
+      }
+      this.ui?.onHudUpdate(this);
+      this._clearFrameInputs();
+      return;
+    }
+
     const allDown = this.gameMode !== GAME_MODE.EAGLE_RACE && this.players.every((op) => op.downed || op.hp <= 0);
     if (allDown) {
       this.state = GAME_STATE.DEFEAT;
@@ -965,10 +1153,30 @@ export class InfiltrationEngine {
       this._sfx('defeat');
       this.ui?.onStateChange(this);
     } else if (!this.level.eagleCore.alive) {
-      this.state = GAME_STATE.LEVEL_CLEAR;
-      this.levelClearTimer = (this.gameMode === GAME_MODE.EAGLE_RACE || this.depth >= MAX_CAMPAIGN_LEVEL) ? 0 : LEVEL_CLEAR_FRAMES;
-      this._sfx('victory');
-      this.ui?.onStateChange(this);
+      if (this.gameMode === GAME_MODE.EAGLE_RACE) {
+        const winTeam = this.raceWinner?.team || 'A';
+        this.raceRounds[winTeam] = (this.raceRounds[winTeam] || 0) + 1;
+        if (this.raceRounds[winTeam] >= 2) {
+          this.state = GAME_STATE.LEVEL_CLEAR;
+          this.levelClearTimer = 0;
+        } else {
+          this.state = GAME_STATE.RACE_SHOP;
+          this.raceShopTimer = 600;
+        }
+        this._sfx('victory');
+        this.ui?.onStateChange(this);
+      } else if (this.depth >= 4 && this.settings.extractionMode !== false) {
+        this.extractionActive = true;
+        this.extractionTimer = 25 * 60;
+        this.alarmTimer = Math.max(this.alarmTimer, 25 * 60);
+        this._sfx('alarm');
+        this._addFloatingText(this.level.eagleCore.x, this.level.eagleCore.y - 24, '🚨 ¡EXTRACCIÓN! ¡VUELVE AL SUR EN 25s!', '#facc15');
+      } else {
+        this.state = GAME_STATE.LEVEL_CLEAR;
+        this.levelClearTimer = this.depth >= MAX_CAMPAIGN_LEVEL ? 0 : LEVEL_CLEAR_FRAMES;
+        this._sfx('victory');
+        this.ui?.onStateChange(this);
+      }
     }
 
     this.ui?.onHudUpdate(this);
@@ -993,6 +1201,10 @@ export class InfiltrationEngine {
     if (ally) return { type: 'revive', target: ally };
     const sw = this.level.switches.find((s) => !s.used && Math.hypot(s.x - p.x, s.y - p.y) <= 40);
     if (sw) return { type: 'switch', target: sw };
+    const obj = (this.level.objectives || []).find(
+      (o) => !o.completed && o.kind !== 'RADIO_ANTENNA' && Math.hypot(o.x - p.x, o.y - p.y) <= 44
+    );
+    if (obj) return { type: 'objective', target: obj };
     const door = this.level.doors.find((d) => !d.open && Math.hypot(d.x - p.x, d.y - p.y) <= 48);
     if (door) return { type: 'door', target: door };
     const box = this.level.lootContainers.find((b) => !b.opened && Math.hypot(b.x - p.x, b.y - p.y) <= 44);
@@ -1074,12 +1286,24 @@ export class InfiltrationEngine {
       return;
     }
 
+    if (it.type === 'objective') {
+      this._completeObjective(p, it.target);
+      return;
+    }
+
     if (it.type === 'door') {
       if (this.keycards > 0) {
         this.keycards--;
         this._openDoor(it.target, 'TARJETA DE ACCESO ACEPTADA');
       } else {
-        this._addFloatingText(it.target.x, it.target.y - 18, 'CERRADA: limpia sector, interruptor o tarjeta', '#f87171');
+        it.target.pickProgress = (it.target.pickProgress || 0) + 0.34;
+        sfx.playLockpickTick();
+        if (it.target.pickProgress >= 1) {
+          this._openDoor(it.target, '🔓 CERRADURA FORZADA EN SILENCIO');
+        } else {
+          const pct = Math.round(it.target.pickProgress * 100);
+          this._addFloatingText(it.target.x, it.target.y - 18, `🔓 FORZANDO ${pct}% (PULSA [E])`, '#facc15');
+        }
       }
       return;
     }
@@ -1161,7 +1385,24 @@ export class InfiltrationEngine {
       } else {
         this.grantRandomAbility(p, prop);
       }
-    } else if (prop.type === 'ARCHIVE' || prop.type === 'CLOCK' || prop.type === 'COMPUTER') {
+    } else if (prop.type === 'COMPUTER') {
+      let count = 0;
+      for (const e of this.enemies) {
+        if (e.sector === prop.sector && CAMERA_KINDS.has(e.kind)) {
+          e.empTimer = 1200;
+          e.suspicion = 0;
+          count++;
+        } else if (e.sector === prop.sector && (e.kind === ENEMY_KIND.TURRET || e.kind === ENEMY_KIND.TESLA_TURRET || e.kind === ENEMY_KIND.FLAME_TURRET || e.kind === ENEMY_KIND.MISSILE_TURRET)) {
+          e.hackedTimer = 900;
+          count++;
+        }
+      }
+      const secDoor = this.level.doors.find((d) => d.sector === prop.sector && !d.open);
+      if (secDoor) this._openDoor(secDoor, '💻 PUERTA HACKEADA');
+      sfx.playHackSuccess();
+      this._applySaboteurBonus(p);
+      this._addFloatingText(prop.x, prop.y - 20, `💻 ¡SISTEMA HACKEADO! (${count} UNIDADES)`, '#38bdf8');
+    } else if (prop.type === 'ARCHIVE' || prop.type === 'CLOCK') {
       this._sfx('loot');
       this._applySaboteurBonus(p);
       if (!this.level.mapRevealed && Math.random() < 0.4) {
@@ -1384,6 +1625,14 @@ export class InfiltrationEngine {
     p.inBush = this.level.grid[row]?.[col] === CELL.BUSH || nearPlant;
 
     if (inp.interact) this._interact(p);
+    if (p.meleeCooldown > 0) p.meleeCooldown--;
+    if (p.lastShotRevealTimer > 0) p.lastShotRevealTimer--;
+    if (inp.meleeJust && (p.meleeCooldown || 0) <= 0) {
+      this._performMeleeBackstab(p);
+    }
+    if (p.sprinting && this.frame % 18 === 0) {
+      this._emitNoise(p.x, p.y, 78, p.slot);
+    }
 
     // TECLA Q: Dispara el arma activa O usa el objeto/gadget seleccionado en los slots 1..0!
     if (activeItem.kind === 'weapon') {
@@ -1414,6 +1663,8 @@ export class InfiltrationEngine {
   _fireOperativeWeapon(p, wpn) {
     p.ammoInMag[wpn.id]--;
     p.fireCooldown = wpn.fireDelay;
+    p.lastShotRevealTimer = 110;
+    this._emitNoise(p.x, p.y, wpn.noiseRadius || 120, p.slot);
     if (p.ammoInMag[wpn.id] === 0) {
       const reloadMult = this.hasAbility(p, 'CHRONO_REFLEX') ? 0.65 : 1.0;
       p.reloadTimer = Math.max(12, Math.round(wpn.reloadFrames * reloadMult));
@@ -1994,6 +2245,22 @@ export class InfiltrationEngine {
           }
           if (consumed) continue;
         }
+        // Impacto en Antenas de Radio secundarias
+        for (const obj of this.level.objectives || []) {
+          if (obj.completed || obj.kind !== 'RADIO_ANTENNA') continue;
+          if (Math.hypot(b.x - obj.x, b.y - obj.y) <= 18) {
+            obj.hp -= b.damage;
+            this._spawnParticles(obj.x, obj.y, '#38bdf8', 5, 2.0);
+            if (obj.hp <= 0) {
+              const atkOp = this.players.find((pl) => pl.slot === b.ownerSlot) || this.player;
+              if (atkOp) this._completeObjective(atkOp, obj);
+            }
+            kill();
+            consumed = true;
+            break;
+          }
+        }
+        if (consumed) continue;
         for (let ei = this.enemies.length - 1; ei >= 0; ei--) {
           const e = this.enemies[ei];
           if (b.hitIds && b.hitIds.has(e.id)) continue;
@@ -2064,7 +2331,7 @@ export class InfiltrationEngine {
         if (e.burnTimer <= 0 && Math.random() < 0.35) this.sayEnemy(e, pickEnemyReaction('ON_FIRE'), 140);
         e.burnTimer = 90;
       }
-    } else if (def.shield && !b.pierceShield) {
+    } else if ((def.shield || (e.isBoss && (e.bossVariant?.phase === 'SHIELD_FRONT' || e.bossVariant?.phase === 'SUPREME_PHASE'))) && !b.pierceShield) {
       const incoming = Math.atan2(-b.vy, -b.vx);
       if (Math.abs(angleDiff(e.facing, incoming)) < 0.95) {
         dmg = Math.max(3, Math.round(dmg * 0.22));
@@ -2077,6 +2344,41 @@ export class InfiltrationEngine {
     }
 
     e.hp -= dmg;
+    if (e.isBoss && !e.phase2Triggered && e.hp > 0 && e.hp <= e.maxHp * 0.5) {
+      e.phase2Triggered = true;
+      this.shockwaves.push({ x: e.x, y: e.y, maxR: 110, color: e.bossVariant?.color || '#ef4444', life: 0, maxLife: 24 });
+      this._addFloatingText(e.x, e.y - 26, `⚠️ ¡${e.bossVariant?.title || 'BOSS'} EN FASE 2!`, '#facc15');
+      const ph = e.bossVariant?.phase;
+      if (ph === 'SUMMON_DRONES' || ph === 'SUPREME_PHASE') {
+        for (let k = 0; k < 2; k++) {
+          this.enemies.push({
+            id: `bdrn_${this.depth}_${this._spawnedDroneSeq++}`,
+            kind: ENEMY_KIND.DRONE,
+            sector: e.sector,
+            x: e.x + (k === 0 ? -24 : 24),
+            y: e.y + 18,
+            radius: 9, hp: 36, maxHp: 36,
+            fov: Math.PI * 2, viewRange: 160,
+            baseAngle: e.facing, facing: e.facing,
+            waypoints: [{ x: e.x, y: e.y }], wpIndex: 0,
+            suspicion: 1, aiState: 'ALERT', alertMemory: 420,
+            empTimer: 0, burnTimer: 0, dodgeCooldown: 0, fireCooldown: 20, altCooldown: 0, burstLeft: 1,
+            strafeDir: k === 0 ? 1 : -1, dmgMult: e.dmgMult || 1,
+          });
+        }
+      } else if (ph === 'FIRE_RING') {
+        for (let a = 0; a < 8; a++) {
+          const ang = (a / 8) * Math.PI * 2;
+          this.bullets.push({
+            type: 'flame', fromPlayer: false,
+            x: e.x + Math.cos(ang) * 14, y: e.y + Math.sin(ang) * 14,
+            prevX: e.x, prevY: e.y,
+            vx: Math.cos(ang) * 4.5, vy: Math.sin(ang) * 4.5,
+            damage: 12, wallDamage: 4, color: '#f97316', life: 28, traveled: 0,
+          });
+        }
+      }
+    }
     if (b.type !== 'flame') {
       if (!def.mech && b.type !== 'tesla') {
         this._spawnBloodSplatter(b.x, b.y, 0.7, Math.atan2(b.vy, b.vx));
@@ -2286,6 +2588,7 @@ export class InfiltrationEngine {
           if (killer.slot !== op.slot) {
             if (!killer.stats) killer.stats = { pvpKills: 0, deaths: 0, coreDamage: 0, aiKills: 0 };
             killer.stats.pvpKills++;
+            this.racePoints[killer.slot] = (this.racePoints[killer.slot] || 0) + 100;
           }
           this._addFloatingText(op.x, op.y - 20, `💀 ${killer.name} ABATIÓ A ${op.name} (4s)`, '#f87171');
         } else {
@@ -2304,9 +2607,10 @@ export class InfiltrationEngine {
     const actualDmg = Math.min(core.hp, amount);
     core.hp = Math.max(0, core.hp - amount);
     if (this.gameMode === GAME_MODE.EAGLE_RACE && attackerSlot !== null) {
-      const team = attackerSlot % 2 === 0 ? 'A' : 'B';
-      this.raceDamage[team] = (this.raceDamage[team] || 0) + actualDmg;
       const atkOp = this.players.find((pl) => pl.slot === attackerSlot);
+      const team = atkOp ? (atkOp.team || 'A') : (attackerSlot % 2 === 0 ? 'A' : 'B');
+      this.raceDamage[team] = (this.raceDamage[team] || 0) + actualDmg;
+      this.racePoints[attackerSlot] = (this.racePoints[attackerSlot] || 0) + Math.ceil(actualDmg / 4);
       if (atkOp) {
         if (!atkOp.stats) atkOp.stats = { pvpKills: 0, deaths: 0, coreDamage: 0, aiKills: 0 };
         atkOp.stats.coreDamage += Math.round(actualDmg);
@@ -2435,7 +2739,14 @@ export class InfiltrationEngine {
   }
 
   // ==================== ALERTAS ====================
+  _emitNoise(x, y, radius, sourceSlot = null) {
+    this._emitSoundPulse(x, y, radius);
+  }
+
   _emitSoundPulse(x, y, radius) {
+    if (this.noiseRings) {
+      this.noiseRings.push({ x, y, r: 8, maxR: Math.min(240, radius), life: 24, maxLife: 24 });
+    }
     for (const e of this.enemies) {
       if (e.empTimer > 0 || ENEMY_DEFS[e.kind].stationary) continue;
       if (Math.hypot(e.x - x, e.y - y) > radius) continue;
@@ -2451,18 +2762,21 @@ export class InfiltrationEngine {
   }
 
   _triggerSectorAlarm(ox, oy, spotted) {
+    const srcEnemy = this.enemies.find((en) => Math.hypot(en.x - ox, en.y - oy) < 40);
+    const srcSector = srcEnemy ? srcEnemy.sector : 0;
     if (this.alarmTimer <= 0) {
       this.levelAlarms++;
       this.totalAlarms++;
       this._sfx('alarm');
-      this._addFloatingText(ox, oy - 22, '¡ALARMA ACTIVADA!', '#ef4444');
+      this._addFloatingText(ox, oy - 22, `¡ALARMA EN SECTOR ${srcSector + 1}!`, '#ef4444');
     }
-    this.alarmTimer = 600;
+    this.alarmTimer = Math.max(this.alarmTimer, 420);
+    this.sectorAlarms[srcSector] = 520;
     const target = spotted || this._nearestStandingOperative(ox, oy);
     let shouted = 0;
     for (const e of this.enemies) {
       if (e.empTimer > 0 || ENEMY_DEFS[e.kind].stationary) continue;
-      if (Math.hypot(e.x - ox, e.y - oy) > 460) continue;
+      if (e.sector !== srcSector && Math.hypot(e.x - ox, e.y - oy) > 260) continue;
       if (e.aiState !== 'ALERT' && shouted < 2 && Math.random() < 0.5) {
         this.sayEnemy(e, pickEnemyReaction('ALERT'), 165);
         shouted++;
@@ -3367,6 +3681,12 @@ export class InfiltrationEngine {
       this.shockwaves[i].life++;
       if (this.shockwaves[i].life >= this.shockwaves[i].maxLife) this.shockwaves.splice(i, 1);
     }
+    for (let i = (this.noiseRings?.length || 0) - 1; i >= 0; i--) {
+      const nr = this.noiseRings[i];
+      nr.life--;
+      nr.r = nr.maxR * (1 - nr.life / nr.maxLife);
+      if (nr.life <= 0) this.noiseRings.splice(i, 1);
+    }
     for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
       const ft = this.floatingTexts[i];
       ft.y -= 0.4;
@@ -3394,6 +3714,9 @@ export class InfiltrationEngine {
   }
 
   getObjective() {
+    if (this.extractionActive) {
+      return { type: 'extract', x: this.level.playerSpawn.x, y: this.level.playerSpawn.y };
+    }
     const locked = this.level.doors.filter((d) => !d.open);
     if (locked.length > 0) {
       const next = locked.reduce((a, b) => (b.y > a.y ? b : a));

@@ -97,6 +97,7 @@ export class NetworkRoomManager {
         name: this.localName,
         color: SQUAD_COLORS[0],
         skin: this.localSkin,
+        team: 'A',
         isHost: true,
       },
     ];
@@ -159,6 +160,7 @@ export class NetworkRoomManager {
         name: defaultName,
         color: SQUAD_COLORS[assignedSlot],
         skin: defaultSkins[assignedSlot % defaultSkins.length],
+        team: assignedSlot % 2 === 0 ? 'A' : 'B',
         isHost: false,
       };
       this.roster.push(member);
@@ -183,6 +185,13 @@ export class NetworkRoomManager {
         if (entry) {
           if (msg.name) entry.name = String(msg.name).trim().slice(0, 12) || CALLSIGNS[assignedSlot];
           if (msg.skin) entry.skin = String(msg.skin).slice(0, 24);
+          this._broadcastRoster();
+          this.cb.onRosterChange?.(this.roster);
+        }
+      } else if (msg.t === 'set_team' && assignedSlot !== -1) {
+        const entry = this.roster.find((r) => r.slot === assignedSlot);
+        if (entry && (msg.team === 'A' || msg.team === 'B')) {
+          entry.team = msg.team;
           this._broadcastRoster();
           this.cb.onRosterChange?.(this.roster);
         }
@@ -215,6 +224,20 @@ export class NetworkRoomManager {
       if (conn.open) {
         conn.send(packet);
       }
+    }
+  }
+
+  setLocalTeam(team) {
+    if (team !== 'A' && team !== 'B') return;
+    if (this.role === 'host') {
+      const me = this.roster.find((r) => r.slot === 0);
+      if (me) {
+        me.team = team;
+        this._broadcastRoster();
+        this.cb.onRosterChange?.(this.roster);
+      }
+    } else if (this.role === 'client' && this.hostConn?.open) {
+      this.hostConn.send({ t: 'set_team', team });
     }
   }
 

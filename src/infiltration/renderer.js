@@ -13,7 +13,7 @@ import {
   VIEW_H,
   VIEW_W,
   WEAPONS,
-} from './config.js?v=16';
+} from './config.js?v=17';
 import { GAME_STATE } from './engine.js';
 
 export class InfiltrationRenderer {
@@ -417,6 +417,24 @@ export class InfiltrationRenderer {
       this._drawLootContainer(ctx, box, box === engine.nearbyLoot, engine.frame);
     }
 
+    // Objectius secundaris opcionals
+    for (const obj of level.objectives || []) {
+      if (obj.completed) continue;
+      const ox = Math.round(obj.x);
+      const oy = Math.round(obj.y);
+      ctx.save();
+      ctx.fillStyle = obj.kind === 'RADIO_ANTENNA' ? '#38bdf8' : obj.kind === 'PRISONER' ? '#4ade80' : '#facc15';
+      ctx.beginPath();
+      ctx.arc(ox, oy, 8 + Math.sin(engine.frame * 0.12) * 1.5, 0, Math.PI * 2);
+      ctx.globalAlpha = 0.25;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.font = '12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(obj.kind === 'RADIO_ANTENNA' ? '📡' : obj.kind === 'PRISONER' ? '🧑‍✈️' : '🗂️', ox, oy + 4);
+      ctx.restore();
+    }
+
     for (const pk of level.pickups) {
       this._drawPickup(ctx, pk, engine.frame);
     }
@@ -462,6 +480,11 @@ export class InfiltrationRenderer {
     const isRace = Boolean(level.isRaceArena);
     for (const op of engine.players) {
       if (op.hiddenInPropId) continue;
+      // Niebla de guerra en Versus: ocultar rivales fuera de rango visual salvo si acaban de disparar
+      if (isRace && localPlayer && op !== localPlayer && op.team !== localPlayer.team) {
+        const distToLocal = Math.hypot(op.x - localPlayer.x, op.y - localPlayer.y);
+        if (distToLocal > 235 && !(op.lastShotRevealTimer > 0)) continue;
+      }
       this._drawOperative(
         ctx,
         op,
@@ -572,6 +595,15 @@ export class InfiltrationRenderer {
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.arc(sw.x, sw.y, sw.maxR * t, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    for (const nr of engine.noiseRings || []) {
+      const t = 1 - nr.life / nr.maxLife;
+      ctx.strokeStyle = '#fbbf24';
+      ctx.globalAlpha = Math.max(0, 0.55 * (1 - t));
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(nr.x, nr.y, nr.r, 0, Math.PI * 2);
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
@@ -1822,11 +1854,49 @@ export class InfiltrationRenderer {
   }
 
   _drawScreenOverlays(ctx, engine) {
-    if (engine.globalAlert === ALERT_STATE.ALARM) {
-      const alpha = 0.08 + Math.abs(Math.sin(engine.frame * 0.1)) * 0.12;
-      ctx.strokeStyle = `rgba(239, 68, 68, ${alpha * 2.4})`;
-      ctx.lineWidth = 12;
+    if (engine.globalAlert === ALERT_STATE.ALARM || engine.missileLockWarning) {
+      const alpha = 0.08 + Math.abs(Math.sin(engine.frame * 0.14)) * 0.16;
+      ctx.strokeStyle = engine.missileLockWarning ? `rgba(249, 115, 22, ${alpha * 3})` : `rgba(239, 68, 68, ${alpha * 2.4})`;
+      ctx.lineWidth = engine.missileLockWarning ? 14 : 12;
       ctx.strokeRect(0, 0, VIEW_W, VIEW_H);
+    }
+
+    if (engine.missileLockWarning) {
+      ctx.fillStyle = 'rgba(154, 52, 18, 0.9)';
+      ctx.fillRect(VIEW_W / 2 - 115, VIEW_H - 32, 230, 18);
+      ctx.fillStyle = '#fed7aa';
+      ctx.font = 'bold 9px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('🚀 ¡MISIL DIRIGIDO FIJADO!', VIEW_W / 2, VIEW_H - 20);
+    }
+
+    if (engine.extractionActive) {
+      const sec = (engine.extractionTimer / 60).toFixed(1);
+      ctx.fillStyle = 'rgba(180, 83, 9, 0.92)';
+      ctx.fillRect(VIEW_W / 2 - 140, 8, 280, 20);
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(VIEW_W / 2 - 140, 8, 280, 20);
+      ctx.fillStyle = '#fef08a';
+      ctx.font = 'bold 10px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(`🚨 EXTRACCIÓN AL SUR: ${sec}s`, VIEW_W / 2, 21);
+    } else if (engine.activeBoss) {
+      const b = engine.activeBoss;
+      const pct = Math.max(0, Math.min(1, b.hp / b.maxHp));
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+      ctx.fillRect(VIEW_W / 2 - 130, 8, 260, 22);
+      ctx.strokeStyle = b.bossVariant?.color || '#ef4444';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(VIEW_W / 2 - 130, 8, 260, 22);
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(VIEW_W / 2 - 122, 21, 244, 5);
+      ctx.fillStyle = b.bossVariant?.color || '#ef4444';
+      ctx.fillRect(VIEW_W / 2 - 122, 21, Math.round(244 * pct), 5);
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = 'bold 8px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(`👑 ${b.bossVariant?.title || 'COMANDANTE'} (${Math.ceil(b.hp)}/${Math.ceil(b.maxHp)})`, VIEW_W / 2, 18);
     }
 
     if (engine.eagleAlertBanner && engine.eagleAlertBanner.timer > 0) {
@@ -1852,13 +1922,13 @@ export class InfiltrationRenderer {
         const maxRight = cy < 138 ? VIEW_W - 140 : VIEW_W - 38;
         const cx = Math.max(38, Math.min(maxRight, sx));
         const distMeters = Math.round(Math.hypot(obj.x - p.x, obj.y - p.y) / 16);
-        const icon = obj.type === 'door' ? '🚪' : '🦅';
+        const icon = obj.type === 'door' ? '🚪' : obj.type === 'extract' ? '🚁' : '🦅';
         ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
         ctx.fillRect(cx - 34, cy - 9, 68, 16);
-        ctx.strokeStyle = obj.type === 'door' ? '#38bdf8' : '#facc15';
+        ctx.strokeStyle = obj.type === 'door' ? '#38bdf8' : obj.type === 'extract' ? '#4ade80' : '#facc15';
         ctx.lineWidth = 1;
         ctx.strokeRect(cx - 34, cy - 9, 68, 16);
-        ctx.fillStyle = obj.type === 'door' ? '#7dd3fc' : '#facc15';
+        ctx.fillStyle = obj.type === 'door' ? '#7dd3fc' : obj.type === 'extract' ? '#86efac' : '#facc15';
         ctx.font = 'bold 8px monospace';
         ctx.textAlign = 'center';
         ctx.fillText(`${icon} ${distMeters}m`, cx, cy + 2);
@@ -1907,30 +1977,40 @@ export class InfiltrationRenderer {
       );
     }
 
-    ctx.fillStyle = '#38bdf8';
     for (const sw of engine.level.switches) {
       if (sw.used) continue;
+      ctx.fillStyle = sw.isLaserSwitch ? '#e879f9' : '#38bdf8';
       ctx.fillRect(
         ox + (sw.x / TILE_SIZE) * scale - 1,
         oy + (sw.y / TILE_SIZE) * scale - 1,
-        2.4,
-        2.4
+        2.6,
+        2.6
       );
     }
 
+    ctx.fillStyle = '#4ade80';
+    for (const obj of engine.level.objectives || []) {
+      if (obj.completed) continue;
+      ctx.fillRect(ox + (obj.x / TILE_SIZE) * scale - 1.5, oy + (obj.y / TILE_SIZE) * scale - 1.5, 3, 3);
+    }
+
     const pRef = engine.player;
-    ctx.fillStyle = '#ef4444';
     for (const e of engine.enemies) {
       if (
         engine.level.mapRevealed ||
         (pRef && Math.hypot(e.x - pRef.x, e.y - pRef.y) < 280) ||
-        e.aiState === 'ALERT'
+        e.aiState === 'ALERT' ||
+        e.isBoss
       ) {
+        const isCam = e.kind?.startsWith('CAM') || e.kind === 'LASER';
+        const isTur = e.kind?.includes('TURRET') || e.kind === 'WATCHTOWER' || e.kind === 'MG_NEST';
+        ctx.fillStyle = e.isBoss ? '#facc15' : isCam ? '#22d3ee' : isTur ? '#fb923c' : '#ef4444';
+        const sz = e.isBoss ? 3.8 : 2.2;
         ctx.fillRect(
-          ox + (e.x / TILE_SIZE) * scale - 1,
-          oy + (e.y / TILE_SIZE) * scale - 1,
-          2.1,
-          2.1
+          ox + (e.x / TILE_SIZE) * scale - sz * 0.5,
+          oy + (e.y / TILE_SIZE) * scale - sz * 0.5,
+          sz,
+          sz
         );
       }
     }
@@ -1945,7 +2025,22 @@ export class InfiltrationRenderer {
       );
     }
 
+    if (engine.extractionActive) {
+      ctx.strokeStyle = '#4ade80';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(
+        ox + (engine.level.playerSpawn.x / TILE_SIZE) * scale - 3,
+        oy + (engine.level.playerSpawn.y / TILE_SIZE) * scale - 3,
+        6,
+        6
+      );
+    }
+
+    const isRace = Boolean(engine.level.isRaceArena);
     for (const op of engine.players) {
+      if (isRace && pRef && op !== pRef && op.team !== pRef.team) {
+        if (Math.hypot(op.x - pRef.x, op.y - pRef.y) > 235 && !(op.lastShotRevealTimer > 0)) continue;
+      }
       ctx.fillStyle = op.downed ? '#ef4444' : op.color || '#4ade80';
       ctx.fillRect(
         ox + (op.x / TILE_SIZE) * scale - 1.5,

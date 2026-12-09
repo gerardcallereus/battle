@@ -404,14 +404,37 @@ export const ENEMY_DEFS = {
 };
 
 export const BOSS_VARIANTS = [
-  { id: 'BLITZ', title: 'Kommandant Blitz', weapon: 'smg', move: 'dash', color: '#facc15', desc: 'Ráfagas MP-40 + Dash táctico' },
-  { id: 'PYRO', title: 'Barón Ignis', weapon: 'flame', move: 'advance', color: '#f97316', desc: 'Lanzallamas pesado + Anillo ígneo' },
-  { id: 'ROCKET', title: 'General Panzerfaust', weapon: 'homing', move: 'strafe', color: '#a3e635', desc: 'Mísiles dirigidos + Blindaje' },
-  { id: 'TESLA', title: 'Doktor Volt', weapon: 'tesla', move: 'dash', color: '#38bdf8', desc: 'Cañón Tesla + Descarga paralizante' },
-  { id: 'SNIPER', title: 'Fantasma K98', weapon: 'sniper', move: 'kite', color: '#e2e8f0', desc: 'Rifle perforante de precisión' },
-  { id: 'CHEMIST', title: 'Alquimista Tóxico', weapon: 'gas', move: 'strafe', color: '#84cc16', desc: 'Bombas de gas + Escopeta ácida' },
-  { id: 'SUMMONER', title: 'Ingeniero Supremo', weapon: 'drone', move: 'kite', color: '#f59e0b', desc: 'Despliega drons + Ráfaga pesada' },
-  { id: 'SUPREME', title: 'Mariscal Wolfen-Adler', weapon: 'supreme', move: 'dash', color: '#ef4444', desc: 'Mísiles guiados + Tesla + Escudo' },
+  { id: 'BLITZ', title: 'Kommandant Blitz', weapon: 'smg', move: 'dash', color: '#facc15', phase: 'DASH_BURST', desc: 'Ráfagas MP-40 + Dash táctico' },
+  { id: 'PYRO', title: 'Barón Ignis', weapon: 'flame', move: 'advance', color: '#f97316', phase: 'FIRE_RING', desc: 'Lanzallamas pesado + Anillo ígneo' },
+  { id: 'ROCKET', title: 'General Panzerfaust', weapon: 'homing', move: 'strafe', color: '#a3e635', phase: 'SHIELD_FRONT', desc: 'Mísiles dirigidos + Escudo frontal' },
+  { id: 'TESLA', title: 'Doktor Volt', weapon: 'tesla', move: 'dash', color: '#38bdf8', phase: 'EMP_PULSE', desc: 'Cañón Tesla + Descarga paralizante' },
+  { id: 'SNIPER', title: 'Fantasma K98', weapon: 'sniper', move: 'kite', color: '#e2e8f0', phase: 'CLOAK_SNIPE', desc: 'Rifle perforante + Camuflaje' },
+  { id: 'CHEMIST', title: 'Alquimista Tóxico', weapon: 'gas', move: 'strafe', color: '#84cc16', phase: 'ACID_BARRAGE', desc: 'Bombas de gas + Bombardeo mortero' },
+  { id: 'SUMMONER', title: 'Ingeniero Supremo', weapon: 'drone', move: 'kite', color: '#f59e0b', phase: 'SUMMON_DRONES', desc: 'Despliega drons + Ráfaga pesada' },
+  { id: 'SUPREME', title: 'Mariscal Wolfen-Adler', weapon: 'supreme', move: 'dash', color: '#ef4444', phase: 'SUPREME_PHASE', desc: 'Escudo frontal + Drons + Bombardeo' },
+];
+
+export const OBJECTIVE_TYPES = {
+  RADIO_ANTENNA: { id: 'RADIO_ANTENNA', name: 'Antena de Radio', icon: '📡', hp: 70, bonusText: '+1 Habilidad y +25 Escudo' },
+  PRISONER: { id: 'PRISONER', name: 'Prisionero Aliado', icon: '🧑‍✈️', bonusText: '+35 Salud y +Munición' },
+  SECRET_DOCS: { id: 'SECRET_DOCS', name: 'Planos Secretos', icon: '🗂️', bonusText: '+2 Gadgets y +1 Tarjeta' },
+};
+
+export const RACE_SHOP_ITEMS = [
+  { id: 'MP40', kind: 'weapon', label: '💥 MP-40', cost: 120 },
+  { id: 'SHOTGUN', kind: 'weapon', label: '🔥 Escopeta', cost: 150 },
+  { id: 'FG42', kind: 'weapon', label: '🎯 FG-42', cost: 200 },
+  { id: 'PANZER', kind: 'weapon', label: '🚀 Bazooka', cost: 260 },
+  { id: 'TESLA_GUN', kind: 'weapon', label: '⚡ Tesla', cost: 240 },
+  { id: 'ARMOR_50', kind: 'perk', label: '🛡️ +50 Escudo', cost: 90 },
+  { id: 'FRAG_2', kind: 'gadget', label: '💣 +2 Frag', cost: 80 },
+  { id: 'MED_1', kind: 'gadget', label: '💉 +1 Botiquín', cost: 85 },
+];
+
+export const META_MILESTONES = [
+  { depth: 5, id: 'VETERAN_ARMOR', label: 'Nivel 5: +15 Escudo inicial' },
+  { depth: 10, id: 'SPEC_OPS_C4', label: 'Nivel 10: +1 C4 y +1 PEM iniciales' },
+  { depth: 20, id: 'MARSHAL_SLAYER', label: 'Nivel 20: +15% Daño permanente' },
 ];
 
 export const COMBATANT_KINDS = new Set([
@@ -467,6 +490,8 @@ export const DEFAULT_SETTINGS = {
   screenShake: true,
   banterFrequency: 'normal',           // 'off' | 'normal' | 'chatty'
   sfxVolume: 1.0,                      // 0 | 0.5 | 1.0
+  musicEnabled: true,                  // Música táctica adaptativa WebAudio
+  extractionMode: true,                // Cuenta atrás de extracción tras destruir el Águila (niveles >= 4)
   performanceMode: false,              // Modo ligero/fluido gráfico
 };
 
