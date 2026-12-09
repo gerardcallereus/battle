@@ -9,7 +9,7 @@ import {
   MAX_CAMPAIGN_LEVEL,
   PROP_TYPES,
   TILE_SIZE,
-} from './config.js?v=19';
+} from './config.js?v=20';
 import { computeBestOpenDirection, isWalkSegmentClear } from './los.js';
 
 // Generador procedural de Fortaleses Úniques (en U, L, Circular, Illes amb Ponts, Creu i Ziga-zaga)
@@ -1028,6 +1028,21 @@ export function generateLevel(depth, seed) {
     }
   }
 
+  // 2.9) Conductos de ventilación emparejados para infiltración sigilosa entre salas
+  const vents = [];
+  for (let v = 0; v < 2; v++) {
+    const rA = rooms[(v * 4 + 1) % Math.max(1, rooms.length)];
+    const rB = rooms[(v * 4 + 3) % Math.max(1, rooms.length)];
+    if (rA && rB && rA !== rB && reachable[rA.r0]?.[rA.c0] && reachable[rB.r0]?.[rB.c0]) {
+      const pA = tc(rA.c0, rA.r0);
+      const pB = tc(rB.c1, rB.r1);
+      const idA = `vent_${v}_a`;
+      const idB = `vent_${v}_b`;
+      vents.push({ id: idA, targetId: idB, x: pA.x, y: pA.y, sector: rA.sector });
+      vents.push({ id: idB, targetId: idA, x: pB.x, y: pB.y, sector: rB.sector });
+    }
+  }
+
   // 3) Ritme tàctic i sigil·lós: menys horda caòtica, més vigilància estratègica per sales i passadissos
   const pool = Object.entries(ENEMY_DEFS)
     .filter(([, d]) => !d.stationary && d.weight > 0 && d.minDepth <= depth)
@@ -1075,6 +1090,7 @@ export function generateLevel(depth, seed) {
     doors,
     switches,
     objectives,
+    vents,
     rooms,
     numSectors: Math.max(1, doors.length),
     mapRevealed: false,
@@ -1453,6 +1469,7 @@ export function generateRaceArena(seed, teamMode = '1v1') {
     doors: [],
     switches,
     objectives: [],
+    vents: [],
     rooms: [],
     numSectors: 1,
     mapRevealed: true,

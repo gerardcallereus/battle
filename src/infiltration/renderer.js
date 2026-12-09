@@ -13,7 +13,7 @@ import {
   VIEW_H,
   VIEW_W,
   WEAPONS,
-} from './config.js?v=19';
+} from './config.js?v=20';
 import { GAME_STATE } from './engine.js';
 
 export class InfiltrationRenderer {
@@ -385,6 +385,44 @@ export class InfiltrationRenderer {
 
     this._drawEagleCore(ctx, level.eagleCore, engine.frame);
 
+    // Cráteres de explosión y casquillos de bala
+    for (const cr of engine.craters || []) {
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+      ctx.beginPath();
+      ctx.arc(cr.x, cr.y, cr.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#eab308';
+    for (const cs of engine.casings || []) {
+      ctx.fillRect(Math.round(cs.x), Math.round(cs.y), 2, 1);
+    }
+
+    // Rejillas de ventilación
+    for (const v of level.vents || []) {
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(Math.round(v.x - 8), Math.round(v.y - 8), 16, 16);
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(Math.round(v.x - 8), Math.round(v.y - 8), 16, 16);
+      ctx.fillStyle = '#0f172a';
+      for (let ly = -5; ly <= 5; ly += 3) {
+        ctx.fillRect(Math.round(v.x - 6), Math.round(v.y + ly), 12, 1.5);
+      }
+    }
+
+    // Cuerpos visibles de enemigos abatidos
+    for (const bd of engine.bodies || []) {
+      if (bd.hidden) continue;
+      ctx.save();
+      ctx.translate(Math.round(bd.x), Math.round(bd.y));
+      ctx.rotate(bd.angle || 0);
+      ctx.fillStyle = bd.isOfficer && !bd.disguiseTaken ? '#b91c1c' : '#475569';
+      ctx.fillRect(-8, -5, 16, 10);
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(4, -3, 5, 6);
+      ctx.restore();
+    }
+
     // Mobiliario, decoración y objetos interactivos
     for (const pr of level.props) {
       if (pr.hp <= 0) continue;
@@ -628,6 +666,34 @@ export class InfiltrationRenderer {
     for (const pt of engine.particles) {
       ctx.fillStyle = pt.color;
       ctx.fillRect(Math.round(pt.x), Math.round(pt.y), pt.size, pt.size);
+    }
+
+    // Arco visual del tajo de cuchillo (V)
+    for (const sa of engine.slashArcs || []) {
+      const a = sa.life / sa.maxLife;
+      ctx.save();
+      ctx.strokeStyle = `rgba(226, 232, 240, ${a})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(sa.x, sa.y, 24, sa.angle - 0.85, sa.angle + 0.85);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Pings tácticos de equipo (Z)
+    for (const pg of engine.pings || []) {
+      const pulse = 8 + Math.sin(engine.frame * 0.25) * 4;
+      ctx.save();
+      ctx.strokeStyle = pg.color || '#facc15';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(pg.x, pg.y, pulse, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.font = 'bold 8px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = pg.color || '#facc15';
+      ctx.fillText(`📍 ${pg.by}`, Math.round(pg.x), Math.round(pg.y) - 14);
+      ctx.restore();
     }
 
     // Mira circular 360° o puntero libre de ratón
@@ -1871,6 +1937,40 @@ export class InfiltrationRenderer {
   }
 
   _drawScreenOverlays(ctx, engine) {
+    // Mutador de Oscuridad Total (solo linterna direccional)
+    if (engine.settings?.darknessMutator && engine.player) {
+      const lp = engine.player;
+      const sx = lp.x - engine.camera.x;
+      const sy = lp.y - engine.camera.y;
+      ctx.save();
+      const grad = ctx.createRadialGradient(sx, sy, 32, sx, sy, 165);
+      grad.addColorStop(0, 'rgba(0,0,0,0)');
+      grad.addColorStop(1, 'rgba(2,6,23,0.93)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+      ctx.restore();
+    }
+
+    // Indicador direccional de daño recibido
+    for (const di of engine.damageIndicators || []) {
+      const alpha = di.life / di.maxLife;
+      ctx.save();
+      ctx.translate(VIEW_W / 2, VIEW_H / 2);
+      ctx.rotate(di.angle);
+      ctx.fillStyle = `rgba(239, 68, 68, ${alpha * 0.65})`;
+      ctx.fillRect(110, -24, 14, 48);
+      ctx.restore();
+    }
+
+    if (engine.player?.disguised) {
+      ctx.fillStyle = 'rgba(180, 83, 9, 0.88)';
+      ctx.fillRect(10, VIEW_H - 28, 128, 16);
+      ctx.fillStyle = '#fef08a';
+      ctx.font = 'bold 8px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('🧥 DISFRAZ OFICIAL ACTIVO', 74, VIEW_H - 17);
+    }
+
     if (engine.globalAlert === ALERT_STATE.ALARM || engine.missileLockWarning) {
       const alpha = 0.08 + Math.abs(Math.sin(engine.frame * 0.14)) * 0.16;
       ctx.strokeStyle = engine.missileLockWarning ? `rgba(249, 115, 22, ${alpha * 3})` : `rgba(239, 68, 68, ${alpha * 2.4})`;

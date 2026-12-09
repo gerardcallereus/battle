@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OPERACIÓN ÁGUILA DE HIERRO — Infiltración Táctica Co-op</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23111827'/%3E%3Cpath d='M16 4l4 8 8 2-6 6 2 8-8-4-8 4 2-8-6-6 8-2z' fill='%23f59e0b'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="style.css?v=19" />
+  <link rel="stylesheet" href="style.css?v=20" />
   <script src="./vendor/peerjs.min.js"></script>
 </head>
 <body>
@@ -106,10 +106,15 @@
             <div class="mode-selector-row">
               <label for="cfgGameMode" class="mp-label">Modo:</label>
               <select id="cfgGameMode" class="cfg-select mode-select">
-                <option value="CAMPAIGN">🏰 Campaña Infinita (Mapas Irregulares)</option>
-                <option value="RACE_1V1">🦅 Carrera al Águila 1v1 (Arena Cuadrada + Hordas)</option>
-                <option value="RACE_2V2">🦅 Carrera al Águila 2v2 (4 Esquinas + Hordas)</option>
+                <option value="CAMPAIGN">🏰 Campaña (20 Niveles Tácticos)</option>
+                <option value="RACE_1V1">🦅 Carrera al Águila 1v1 (Bo3 + Hordas)</option>
+                <option value="RACE_2V2">🦅 Carrera al Águila 2v2 (Bo3 + Hordas)</option>
               </select>
+            </div>
+
+            <div class="mode-selector-row">
+              <label for="inputCustomSeed" class="mp-label">🌱 Semilla:</label>
+              <input id="inputCustomSeed" class="mp-input" type="text" maxlength="12" placeholder="ALEATORIA (opcional)" />
             </div>
 
             <button id="startSoloBtn" class="cta-btn wolf-cta" type="button">▶ INICIAR INCURSIÓN EN SOLITARIO</button>
@@ -256,6 +261,16 @@
               <input id="cfgExtractionMode" type="checkbox" checked />
               <span>🚁 Extracción (25s) tras destruir Águila (N4+)</span>
             </label>
+
+            <label class="setting-check">
+              <input id="cfgGhostMutator" type="checkbox" />
+              <span>👻 Modo Fantasma (1 alarma = derrota)</span>
+            </label>
+
+            <label class="setting-check">
+              <input id="cfgDarknessMutator" type="checkbox" />
+              <span>🔦 Oscuridad Total (solo linterna)</span>
+            </label>
           </div>
         </div>
       </section>
@@ -303,6 +318,6 @@
     <footer id="controlsBar" class="controls-bar"></footer>
   </main>
 
-  <script type="module" src="src/main.js?v=19"></script>
+  <script type="module" src="src/main.js?v=20"></script>
 </body>
 </html>

@@ -437,6 +437,13 @@ export const META_MILESTONES = [
   { depth: 20, id: 'MARSHAL_SLAYER', label: 'Nivel 20: +15% Daño permanente' },
 ];
 
+export const WEAPON_UPGRADES = [
+  { id: 'SUPPRESS_MP40', label: '🔇 Silenciar MP-40', desc: 'Reduce ruido de MP-40 a 48px', cost: 1 },
+  { id: 'EXTENDED_MAG', label: '📦 +35% Cargadores', desc: 'Aumenta tamaño de cargador', cost: 1 },
+  { id: 'FAST_RELOAD', label: '⚡ +30% Recarga', desc: 'Recarga más veloz en todas armas', cost: 1 },
+  { id: 'AP_ROUNDS', label: '🎯 +20% Daño', desc: 'Aumenta el daño balístico', cost: 1 },
+];
+
 export const COMBATANT_KINDS = new Set([
   'PATROL', 'OFFICER', 'DOG', 'ARMORED_DOG', 'CYBER_DOG', 'FLAMER', 'BAZOOKA', 'SNIPER', 'GRENADIER',
   'ELITE', 'HEAVY', 'DRONE', 'FLAME_DRONE', 'TESLA_DRONE', 'KAMIKAZE_DRONE',
@@ -492,6 +499,8 @@ export const DEFAULT_SETTINGS = {
   sfxVolume: 1.0,                      // 0 | 0.5 | 1.0
   musicEnabled: true,                  // Música táctica adaptativa WebAudio
   extractionMode: true,                // Cuenta atrás de extracción tras destruir el Águila (niveles >= 4)
+  ghostMutator: false,                 // Reto: 1 alarma = derrota
+  darknessMutator: false,              // Reto: Oscuridad total (solo linterna)
   performanceMode: false,              // Modo ligero/fluido gráfico
 };
 

@@ -24,8 +24,9 @@ import {
   VIEW_H,
   VIEW_W,
   WEAPON_ORDER,
+  WEAPON_UPGRADES,
   WEAPONS,
-} from './config.js?v=19';
+} from './config.js?v=20';
 import {
   pickConversationPair,
   pickEnemyIdleLine,
@@ -441,6 +442,8 @@ export class InfiltrationEngine {
       this.totalFrames = 0;
       this.totalAlarms = 0;
       this.totalSecrets = 0;
+      this.upgradePoints = 0;
+      this.weaponUpgrades = new Set();
     }
 
     const activeRoster = roster && roster.length > 0 ? roster : [{ slot: 0, name: 'ALFA', color: SQUAD_COLORS[0], skin: 'COMMANDO' }];
@@ -547,6 +550,15 @@ export class InfiltrationEngine {
     this.activeBoss = null;
     this.noiseRings = [];
     this.allies = [];
+    this.bodies = [];
+    this.anomalies = [];
+    this.casings = [];
+    this.craters = [];
+    this.slashArcs = [];
+    this.damageIndicators = [];
+    this.pings = [];
+    this.backstabCount = 0;
+    this.allyOrder = 'FOLLOW';
     this.keycards = 0;
     this.levelClearTimer = 0;
     this.brokenTileHistory = [];
@@ -629,6 +641,51 @@ export class InfiltrationEngine {
     });
   }
 
+  buyWeaponUpgrade(id) {
+    const upg = WEAPON_UPGRADES.find((u) => u.id === id);
+    if (!upg || this.weaponUpgrades?.has(id)) return false;
+    if ((this.upgradePoints || 0) < upg.cost) return false;
+    this.upgradePoints -= upg.cost;
+    if (!this.weaponUpgrades) this.weaponUpgrades = new Set();
+    this.weaponUpgrades.add(id);
+    if (id === 'EXTENDED_MAG') {
+      for (const op of this.players) {
+        for (const wid of op.unlockedWeapons) {
+          op.ammoInMag[wid] = Math.round(WEAPONS[wid].magSize * 1.35);
+        }
+      }
+    }
+    this._sfx('loot');
+    this.ui?.onStateChange(this);
+    return true;
+  }
+
+  computeLevelRank() {
+    const secs = this.levelFrames / 60;
+    const medals = [];
+    if (this.levelAlarms === 0) medals.push('👻 Fantasma');
+    if ((this.backstabCount || 0) >= 2) medals.push('🗡️ Asesino Silencioso');
+    const remaining = this.enemies.filter((e) => !CAMERA_KINDS.has(e.kind) && e.kind !== ENEMY_KIND.LASER).length;
+    if (remaining === 0) medals.push('💀 Limpieza Total');
+    if (secs < 90) medals.push('⚡ Récord');
+
+    let score = 100 - this.levelAlarms * 25 + (this.backstabCount || 0) * 8 + medals.length * 10;
+    if (secs > 180) score -= 12;
+    const rank = score >= 105 ? 'S' : score >= 82 ? 'A' : score >= 60 ? 'B' : 'C';
+    return { rank, medals };
+  }
+
+  _logAnomaly(x, y) {
+    if (this.anomalies) this.anomalies.push({ x, y, timer: 480 });
+  }
+
+  _isPointInDarkness(x, y) {
+    if (this.settings?.darknessMutator) return true;
+    const torches = (this.level?.props || []).filter((pr) => pr.type === 'TORCH' && pr.hp > 0);
+    if (torches.length === 0) return false;
+    return !torches.some((t) => Math.hypot(t.x - x, t.y - y) <= 145);
+  }
+
   nextLevel() {
     this.totalFrames += this.levelFrames;
     this.loadLevel(this.depth + 1);
@@ -676,6 +733,7 @@ export class InfiltrationEngine {
     obj.completed = true;
     this.levelSecrets++;
     this.totalSecrets++;
+    this.upgradePoints = (this.upgradePoints || 0) + 1;
     this._sfx('loot');
     this._spawnParticles(obj.x, obj.y, '#4ade80', 18, 2.6);
     if (obj.kind === 'RADIO_ANTENNA') {
@@ -712,8 +770,12 @@ export class InfiltrationEngine {
 
   _performMeleeBackstab(p) {
     p.meleeCooldown = 26;
+    p.disguised = false;
     const hitX = p.x + Math.cos(p.aimAngle) * 20;
     const hitY = p.y + Math.sin(p.aimAngle) * 20;
+    if (this.slashArcs) {
+      this.slashArcs.push({ x: p.x, y: p.y, angle: p.aimAngle, life: 10, maxLife: 10 });
+    }
     let bestIdx = -1;
     let bestD = 34;
     for (let i = 0; i < this.enemies.length; i++) {
@@ -732,6 +794,7 @@ export class InfiltrationEngine {
       const isBehind = Math.abs(angleDiff(e.facing, toPlayer)) > 1.45 || e.aiState === 'PATROL';
       if (!def.mech && !e.isBoss && isBehind) {
         sfx.playBackstab();
+        this.backstabCount = (this.backstabCount || 0) + 1;
         this._spawnBloodSplatter(e.x, e.y, 1.4);
         this._addFloatingText(e.x, e.y - 20, '🗡️ ¡BAJA SILENCIOSA!', '#4ade80');
         this._killEnemy(bestIdx, p.slot);
@@ -1009,12 +1072,14 @@ export class InfiltrationEngine {
       reload: consumePending ? pa.reload : this._consume('KeyR') || gpReload,
       interact: consumePending ? pa.interact : this._consume('KeyE') || this._consume('KeyF') || gpInteract,
       meleeJust: consumePending ? pa.meleeJust : this._consume('KeyV') || gpMelee,
+      orderJust: consumePending ? pa.orderJust : this._consume('KeyT'),
+      pingJust: consumePending ? pa.pingJust : this._consume('KeyZ'),
       interactHeld: this.keys.has('KeyE') || gpInteract,
       activeSlot: p ? p.activeSlot : 0,
     };
     if (this.touchInput) this.touchInput.useJust = false;
     if (consumePending) {
-      pa.dash = pa.useJust = pa.altGadgetJust = pa.reload = pa.interact = pa.meleeJust = false;
+      pa.dash = pa.useJust = pa.altGadgetJust = pa.reload = pa.interact = pa.meleeJust = pa.orderJust = pa.pingJust = false;
     }
     return pkt;
   }
@@ -1226,10 +1291,19 @@ export class InfiltrationEngine {
       const prop = this.level.props.find((pr) => pr.id === p.hiddenInPropId);
       return { type: 'exit_hide', target: prop };
     }
+    if (p.carryingBodyId) {
+      const hideProp = this.level.props.find(
+        (pr) => pr.hp > 0 && (pr.type === 'WARDROBE' || pr.type === 'PLANT' || pr.type === 'FERN') && Math.hypot(pr.x - p.x, pr.y - p.y) <= 44
+      );
+      if (hideProp) return { type: 'hide_body', target: hideProp };
+      return { type: 'drop_body', target: null };
+    }
     const ally = this.players.find(
       (a) => a.slot !== p.slot && a.downed && Math.hypot(a.x - p.x, a.y - p.y) <= 46
     );
     if (ally) return { type: 'revive', target: ally };
+    const vent = (this.level.vents || []).find((v) => Math.hypot(v.x - p.x, v.y - p.y) <= 34);
+    if (vent) return { type: 'vent', target: vent };
     const sw = this.level.switches.find((s) => !s.used && Math.hypot(s.x - p.x, s.y - p.y) <= 40);
     if (sw) return { type: 'switch', target: sw };
     const obj = (this.level.objectives || []).find(
@@ -1240,6 +1314,8 @@ export class InfiltrationEngine {
     if (door) return { type: 'door', target: door };
     const box = this.level.lootContainers.find((b) => !b.opened && Math.hypot(b.x - p.x, b.y - p.y) <= 44);
     if (box) return { type: 'loot', target: box };
+    const body = (this.bodies || []).find((b) => !b.hidden && Math.hypot(b.x - p.x, b.y - p.y) <= 34);
+    if (body) return { type: 'body', target: body };
     const prop = this.level.props.find((pr) => {
       if (pr.hp <= 0 || pr.type === 'TABLE') return false;
       if (pr.type !== 'WARDROBE' && pr.used) return false;
@@ -1282,6 +1358,50 @@ export class InfiltrationEngine {
 
     if (it.type === 'exit_hide') {
       this._exitWardrobe(p);
+      return;
+    }
+
+    if (it.type === 'hide_body') {
+      const b = (this.bodies || []).find((bd) => bd.id === p.carryingBodyId);
+      if (b) {
+        b.hidden = true;
+        b.x = it.target.x;
+        b.y = it.target.y;
+      }
+      p.carryingBodyId = null;
+      this._sfx('dash');
+      this._addFloatingText(p.x, p.y - 20, '🕵️ ¡CUERPO OCULTADO!', '#4ade80');
+      return;
+    }
+
+    if (it.type === 'drop_body') {
+      p.carryingBodyId = null;
+      this._addFloatingText(p.x, p.y - 18, 'CUERPO SOLTADO', '#cbd5e1');
+      return;
+    }
+
+    if (it.type === 'vent') {
+      const dest = (this.level.vents || []).find((v) => v.id === it.target.targetId);
+      if (dest) {
+        p.x = dest.x;
+        p.y = dest.y;
+        this._sfx('dash');
+        this._spawnParticles(p.x, p.y, '#94a3b8', 10, 1.8);
+        this._addFloatingText(p.x, p.y - 20, '🕳️ CONDUCTO DE VENTILACIÓN', '#38bdf8');
+      }
+      return;
+    }
+
+    if (it.type === 'body') {
+      if (it.target.isOfficer && !it.target.disguiseTaken && !p.disguised) {
+        it.target.disguiseTaken = true;
+        p.disguised = true;
+        this._sfx('loot');
+        this._addFloatingText(p.x, p.y - 22, '🧥 ¡DISFRAZ DE OFICIAL EQUIPADO!', '#facc15');
+      } else {
+        p.carryingBodyId = it.target.id;
+        this._addFloatingText(p.x, p.y - 20, '🏋️ ARRASTRANDO CUERPO ([E] ESCONDER EN ARMARIO/PLANTA)', '#cbd5e1');
+      }
       return;
     }
 
@@ -1331,6 +1451,7 @@ export class InfiltrationEngine {
         sfx.playLockpickTick();
         if (it.target.pickProgress >= 1) {
           this._openDoor(it.target, '🔓 CERRADURA FORZADA EN SILENCIO');
+          this._logAnomaly(it.target.x, it.target.y);
         } else {
           const pct = Math.round(it.target.pickProgress * 100);
           this._addFloatingText(it.target.x, it.target.y - 18, `🔓 FORZANDO ${pct}% (PULSA [E])`, '#facc15');
@@ -1643,7 +1764,7 @@ export class InfiltrationEngine {
         p.stamina = Math.min(p.maxStamina, p.stamina + 0.38 * p.speedMult);
       }
 
-      const slowMult = p.slowTimer > 0 ? 0.62 : 1.0;
+      const slowMult = (p.slowTimer > 0 ? 0.62 : 1.0) * (p.carryingBodyId ? 0.78 : 1.0);
       const targetSpeed = (wantsSprint ? 3.25 : 2.18) * p.speedMult * slowMult;
       // Inercia / interpolación suave para movimiento sedoso en cualquier dirección!
       const targetVx = mx * targetSpeed;
@@ -1672,6 +1793,36 @@ export class InfiltrationEngine {
       (pr) => pr.type === 'PLANT' && pr.hp > 0 && Math.hypot(pr.x - p.x, pr.y - p.y) < 26
     );
     p.inBush = this.level.grid[row]?.[col] === CELL.BUSH || nearPlant;
+
+    if (p.carryingBodyId) {
+      const cb = (this.bodies || []).find((bd) => bd.id === p.carryingBodyId);
+      if (cb) {
+        cb.x = p.x - Math.cos(p.aimAngle) * 10;
+        cb.y = p.y - Math.sin(p.aimAngle) * 10;
+      } else {
+        p.carryingBodyId = null;
+      }
+    }
+    if (p.disguised && p.sprinting) {
+      p.disguised = false;
+      this._addFloatingText(p.x, p.y - 20, '🧥 ¡DISFRAZ DESCUBIERTO POR CORRER!', '#f87171');
+    }
+    if (inp.orderJust && this.allies && this.allies.length > 0) {
+      const orderCycle = ['FOLLOW', 'HOLD', 'ATTACK'];
+      this.allyOrder = orderCycle[(orderCycle.indexOf(this.allyOrder || 'FOLLOW') + 1) % orderCycle.length];
+      const lbl = this.allyOrder === 'FOLLOW' ? 'SEGUIR' : this.allyOrder === 'HOLD' ? 'CUBRIR ZONA' : 'ATACAR';
+      this._addFloatingText(p.x, p.y - 24, `🧑‍✈️ ORDEN ALIADO: ${lbl}`, '#4ade80');
+    }
+    if (inp.pingJust && this.pings) {
+      this.pings.push({
+        x: p.x + p.aimOffX,
+        y: p.y + p.aimOffY,
+        by: p.name,
+        color: p.color || '#facc15',
+        life: 240,
+      });
+      this._sfx('c4beep');
+    }
 
     if (inp.interact) this._interact(p);
     if (p.meleeCooldown > 0) p.meleeCooldown--;
@@ -1719,17 +1870,36 @@ export class InfiltrationEngine {
     p.ammoInMag[wpn.id]--;
     p.fireCooldown = wpn.fireDelay;
     p.lastShotRevealTimer = 110;
-    this._emitNoise(p.x, p.y, wpn.noiseRadius || 120, p.slot);
+    if (p.disguised) {
+      p.disguised = false;
+      this._addFloatingText(p.x, p.y - 20, '🧥 ¡DISFRAZ PERDIDO AL DISPARAR!', '#f87171');
+    }
+    const hasSuppress = wpn.id === 'MP40' && this.weaponUpgrades?.has('SUPPRESS_MP40');
+    const noiseR = hasSuppress ? 48 : (wpn.noiseRadius || 120);
+    this._emitNoise(p.x, p.y, noiseR, p.slot);
+    if (wpn.type === 'bullet' && this.casings && !this.settings?.performanceMode) {
+      const side = p.aimAngle + Math.PI / 2;
+      this.casings.push({
+        x: p.x + Math.cos(side) * 6,
+        y: p.y + Math.sin(side) * 6,
+        vx: Math.cos(side) * (0.8 + Math.random() * 0.9),
+        vy: Math.sin(side) * (0.8 + Math.random() * 0.9),
+        life: 260,
+      });
+      if (this.casings.length > 90) this.casings.shift();
+    }
     if (p.ammoInMag[wpn.id] === 0) {
       const res = p.reserveAmmo ? (p.reserveAmmo[wpn.id] ?? Infinity) : Infinity;
       if (res > 0) {
-        const reloadMult = this.hasAbility(p, 'CHRONO_REFLEX') ? 0.65 : 1.0;
+        const fastRel = this.weaponUpgrades?.has('FAST_RELOAD') ? 0.7 : 1.0;
+        const reloadMult = (this.hasAbility(p, 'CHRONO_REFLEX') ? 0.65 : 1.0) * fastRel;
         p.reloadTimer = Math.max(12, Math.round(wpn.reloadFrames * reloadMult));
       }
     }
 
     const hasOptics = this.hasAbility(p, 'PIERCING_OPTICS');
     const hasIncendiary = this.hasAbility(p, 'INCENDIARY_ROUNDS');
+    const apBonus = this.weaponUpgrades?.has('AP_ROUNDS') ? 1.2 : 1.0;
 
     for (let i = 0; i < wpn.pellets; i++) {
       const angle = p.aimAngle + (Math.random() - 0.5) * wpn.spread * 2;
@@ -1742,7 +1912,7 @@ export class InfiltrationEngine {
         prevY: p.y,
         vx: Math.cos(angle) * spd,
         vy: Math.sin(angle) * spd,
-        damage: Math.round(wpn.damage * p.damageMult),
+        damage: Math.round(wpn.damage * p.damageMult * apBonus),
         wallDamage: wpn.wallDamage,
         pierceShield: wpn.pierceShield || hasOptics,
         pierce: (wpn.pierce || 0) + (hasOptics && wpn.type === 'bullet' ? 1 : 0),
@@ -1957,6 +2127,11 @@ export class InfiltrationEngine {
       this.camera.shake = Math.max(this.camera.shake, big ? 11 : 7);
     }
     this._emitSoundPulse(x, y, 300);
+    this._logAnomaly(x, y);
+    if (this.craters && !this.settings?.performanceMode) {
+      this.craters.push({ x, y, r: Math.min(34, radius * 0.45) });
+      if (this.craters.length > 60) this.craters.shift();
+    }
     this.shockwaves.push({ x, y, maxR: radius, color, life: 0, maxLife: 20 });
     this._spawnParticles(x, y, '#fb923c', big ? 32 : 20, 4.2);
     this._spawnParticles(x, y, '#64748b', 10, 2.0);
@@ -2051,6 +2226,7 @@ export class InfiltrationEngine {
     box.opened = true;
     this.levelSecrets++;
     this.totalSecrets++;
+    this.upgradePoints = (this.upgradePoints || 0) + 1;
     this._sfx('loot');
     const def = LOOT_TYPES[box.typeKey] || LOOT_TYPES.CHEST_ORDNANCE;
     const bonusG = this.hasAbility(opener, 'SCAVENGER_MAGNET') ? 1 : 0;
@@ -2494,8 +2670,21 @@ export class InfiltrationEngine {
     if (def.mech || e.kind === ENEMY_KIND.WATCHTOWER) {
       this._sfx('explosion', false);
       this._spawnParticles(e.x, e.y, '#f97316', 16, 3.0);
+      if (CAMERA_KINDS.has(e.kind)) this._logAnomaly(e.x, e.y);
     } else {
       this._spawnBloodSplatter(e.x, e.y, 1.8);
+      if (this.bodies) {
+        this.bodies.push({
+          id: `bd_${e.id}`,
+          x: e.x,
+          y: e.y,
+          kind: e.kind,
+          angle: e.facing || 0,
+          hidden: false,
+          isOfficer: e.kind === ENEMY_KIND.OFFICER,
+          disguiseTaken: false,
+        });
+      }
     }
 
     if (e.kind === ENEMY_KIND.FLAMER) {
@@ -2626,7 +2815,12 @@ export class InfiltrationEngine {
 
   _damageOperative(op, amount, attackerSlot = null) {
     if (op.downed || op.hiddenInPropId || op.invulnTimer > 0) return;
-    if (op.slot === this.localSlot) this.camera.shake = Math.max(this.camera.shake, 4);
+    if (op.slot === this.localSlot) {
+      this.camera.shake = Math.max(this.camera.shake, 4);
+      if (this.damageIndicators) {
+        this.damageIndicators.push({ angle: Math.random() * Math.PI * 2, life: 28, maxLife: 28 });
+      }
+    }
     this._spawnBloodSplatter(op.x, op.y, 0.8);
     const prevHp = op.hp;
     if (op.armor > 0) {
@@ -2825,6 +3019,15 @@ export class InfiltrationEngine {
   }
 
   _triggerSectorAlarm(ox, oy, spotted) {
+    if (this.gameMode === GAME_MODE.CAMPAIGN && this.settings?.ghostMutator) {
+      this.levelAlarms++;
+      this.totalAlarms++;
+      this.state = GAME_STATE.DEFEAT;
+      this._sfx('defeat');
+      this._addFloatingText(ox, oy - 22, '👻 ¡MODO FANTASMA FALLIDO!', '#ef4444');
+      this.ui?.onStateChange(this);
+      return;
+    }
     const srcEnemy = this.enemies.find((en) => Math.hypot(en.x - ox, en.y - oy) < 40);
     const srcSector = srcEnemy ? srcEnemy.sector : 0;
     if (this.alarmTimer <= 0) {
@@ -2872,6 +3075,8 @@ export class InfiltrationEngine {
     let m = 1.0;
     if (op.inBush) m *= 0.42;
     if (op.cloaked) m *= 0.35;
+    if (this._isPointInDarkness(op.x, op.y)) m *= 0.65;
+    if (op.disguised) m *= 0.22;
     return m;
   }
 
@@ -3306,6 +3511,31 @@ export class InfiltrationEngine {
         e.facing += 0.035;
       }
     } else {
+      // Comprovar si veu cossos abatuts o anomalies (portes forçades, càmeres trencades)
+      if (this.frame % 20 === 0 && e.aiState === 'PATROL') {
+        const body = (this.bodies || []).find(
+          (b) => !b.hidden && Math.hypot(b.x - e.x, b.y - e.y) < 155 && hasDirectLineOfSight(this.level, e.x, e.y, b.x, b.y)
+        );
+        if (body) {
+          e.aiState = 'SUSPICIOUS';
+          e.suspicion = 0.85;
+          e.investigateX = body.x;
+          e.investigateY = body.y;
+          e.alertMemory = 320;
+          this._addFloatingText(e.x, e.y - 20, '❗ ¡CUERPO ENCONTRADO!', '#facc15');
+        } else {
+          const anom = (this.anomalies || []).find(
+            (a) => Math.hypot(a.x - e.x, a.y - e.y) < 150 && hasDirectLineOfSight(this.level, e.x, e.y, a.x, a.y)
+          );
+          if (anom) {
+            e.aiState = 'SUSPICIOUS';
+            e.suspicion = 0.65;
+            e.investigateX = anom.x;
+            e.investigateY = anom.y;
+            e.alertMemory = 260;
+          }
+        }
+      }
       this._followWaypointsSmart(e, def.speed, false);
     }
 
@@ -3357,8 +3587,21 @@ export class InfiltrationEngine {
       }
       const pref = PREF_DIST[e.kind] ?? 120;
       const perp = e.facing + (Math.PI / 2) * e.strafeDir;
-      const approach = dist > pref + 30 ? 0.9 : dist < pref - 35 ? -0.6 : 0;
-      const strafe = e.kind === ENEMY_KIND.FLAMER ? 0.3 : 0.75;
+      let approach = dist > pref + 30 ? 0.9 : dist < pref - 35 ? -0.6 : 0;
+      let strafe = e.kind === ENEMY_KIND.FLAMER ? 0.3 : 0.75;
+      // Si està ferit, buscar cobertura propera (LOW_COVER / CRATE / BRICK)
+      if (e.hp < e.maxHp * 0.72 && e.kind !== ENEMY_KIND.FLAMER) {
+        const cr = Math.floor(e.y / TILE_SIZE);
+        const cc = Math.floor(e.x / TILE_SIZE);
+        for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const cell = this.level.grid[cr + dr]?.[cc + dc];
+          if (cell === CELL.LOW_COVER || cell === CELL.CRATE) {
+            approach = 0;
+            strafe *= 0.35;
+            break;
+          }
+        }
+      }
       const spd = def.alertSpeed;
       this._moveCircleEntity(
         e,
@@ -3836,9 +4079,10 @@ export class InfiltrationEngine {
       }
       if (a.fireCooldown > 0) a.fireCooldown--;
       const lead = this.players.find((p) => !p.downed) || this.player;
-      if (lead) {
+      if (lead && this.allyOrder !== 'HOLD') {
         const dLead = Math.hypot(lead.x - a.x, lead.y - a.y);
-        if (dLead > 52) {
+        const stopDist = this.allyOrder === 'ATTACK' ? 110 : 52;
+        if (dLead > stopDist) {
           this._navigateSmartTowards(a, lead.x, lead.y, 1.95, false);
         }
       }
@@ -3910,6 +4154,31 @@ export class InfiltrationEngine {
       this.afterimages[i].life--;
       if (this.afterimages[i].life <= 0) this.afterimages.splice(i, 1);
     }
+    for (let i = (this.casings?.length || 0) - 1; i >= 0; i--) {
+      const cs = this.casings[i];
+      cs.x += cs.vx;
+      cs.y += cs.vy;
+      cs.vx *= 0.85;
+      cs.vy *= 0.85;
+      cs.life--;
+      if (cs.life <= 0) this.casings.splice(i, 1);
+    }
+    for (let i = (this.slashArcs?.length || 0) - 1; i >= 0; i--) {
+      this.slashArcs[i].life--;
+      if (this.slashArcs[i].life <= 0) this.slashArcs.splice(i, 1);
+    }
+    for (let i = (this.damageIndicators?.length || 0) - 1; i >= 0; i--) {
+      this.damageIndicators[i].life--;
+      if (this.damageIndicators[i].life <= 0) this.damageIndicators.splice(i, 1);
+    }
+    for (let i = (this.pings?.length || 0) - 1; i >= 0; i--) {
+      this.pings[i].life--;
+      if (this.pings[i].life <= 0) this.pings.splice(i, 1);
+    }
+    for (let i = (this.anomalies?.length || 0) - 1; i >= 0; i--) {
+      this.anomalies[i].timer--;
+      if (this.anomalies[i].timer <= 0) this.anomalies.splice(i, 1);
+    }
     if (!this.settings.screenShake) {
       this.camera.shake = 0;
     } else if (this.camera.shake > 0) {
@@ -3918,7 +4187,13 @@ export class InfiltrationEngine {
   }
 
   _updateCamera() {
-    const p = this.player;
+    let targetOp = this.player;
+    // Cámara espectador en Co-op si estás abatido: sigue al compañero vivo más cercano
+    if (targetOp && targetOp.downed && this.players.length > 1) {
+      const aliveMate = this.players.find((pl) => !pl.downed && pl.hp > 0);
+      if (aliveMate) targetOp = aliveMate;
+    }
+    const p = targetOp;
     if (!p) return;
     const tx = Math.max(0, Math.min(this.level.widthPx - VIEW_W, p.x + p.aimOffX * 0.28 - VIEW_W / 2));
     const ty = Math.max(0, Math.min(this.level.heightPx - VIEW_H, p.y + p.aimOffY * 0.28 - VIEW_H / 2));

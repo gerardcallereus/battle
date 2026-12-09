@@ -13,11 +13,12 @@ import {
   SKIN_ORDER,
   VIEW_H,
   VIEW_W,
+  WEAPON_UPGRADES,
   WEAPONS,
-} from './infiltration/config.js?v=19';
-import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js?v=19';
-import { NetworkRoomManager } from './infiltration/network.js?v=19';
-import { InfiltrationRenderer } from './infiltration/renderer.js?v=19';
+} from './infiltration/config.js?v=20';
+import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js?v=20';
+import { NetworkRoomManager } from './infiltration/network.js?v=20';
+import { InfiltrationRenderer } from './infiltration/renderer.js?v=20';
 
 const STORAGE_SETTINGS_KEY = 'ironEagleSettings_v1';
 const STORAGE_PROFILE_KEY = 'ironEagleProfile_v1';
@@ -275,6 +276,8 @@ function updateControlsLegend() {
       <span><kbd>R</kbd> Recargar</span>
       <span><kbd>E</kbd> Abrir / Armario</span>
       <span><kbd>V</kbd> Cuchillo (Espalda)</span>
+      <span><kbd>T</kbd> Orden Aliado</span>
+      <span><kbd>Z</kbd> Ping</span>
       <span><kbd>Espacio</kbd> Dash</span>
       <span><kbd>Shift</kbd> Correr</span>
     `;
@@ -288,6 +291,8 @@ function updateControlsLegend() {
       <span><kbd>R</kbd> Recargar</span>
       <span><kbd>E</kbd> Abrir / Armario</span>
       <span><kbd>V</kbd> Cuchillo (Espalda)</span>
+      <span><kbd>T</kbd> Orden Aliado</span>
+      <span><kbd>Z</kbd> Ping</span>
       <span><kbd>Espacio</kbd> Dash</span>
       <span><kbd>Shift</kbd> Correr</span>
     `;
@@ -434,14 +439,26 @@ const uiCallbacks = {
       } else {
         const nextSeed = eng.levelSeedFor(eng.depth + 1);
         const nextBiome = BIOMES[((nextSeed % BIOMES.length) + eng.depth) % BIOMES.length];
-        clearTitle.innerHTML = `¡INCURSIÓN ${eng.depth}/${MAX_CAMPAIGN_LEVEL} <span>COMPLETADA!</span>`;
-        clearNextBiome.textContent = `Siguiente destino: ${BIOME_ICONS[nextBiome.id] || '🏰'} ${nextBiome.name} (${nextBiome.subtitle})`;
+        const { rank, medals } = eng.computeLevelRank ? eng.computeLevelRank() : { rank: 'A', medals: [] };
+        const upgPts = eng.upgradePoints || 0;
+        const upgBtns = upgPts > 0
+          ? `<div class="race-shop-grid">${WEAPON_UPGRADES.map((u) => {
+              const owned = eng.weaponUpgrades?.has(u.id);
+              return `<button type="button" class="race-shop-btn" data-upg-id="${u.id}" ${owned || upgPts < u.cost ? 'disabled' : ''}>${owned ? '✓ ' : ''}${u.label}</button>`;
+            }).join('')}</div>`
+          : '';
+        clearTitle.innerHTML = `¡INCURSIÓN ${eng.depth}/${MAX_CAMPAIGN_LEVEL} <span>RANGO ${rank}</span>!`;
+        clearNextBiome.textContent = `Siguiente: ${BIOME_ICONS[nextBiome.id] || '🏰'} ${nextBiome.name} · Medallas: ${medals.join(' ') || 'Ninguna'}`;
         clearStats.innerHTML = `
           <div>⏱️ Tiempo en esta fortaleza: <strong>${secs}s</strong></div>
-          <div>⚔️ Amenazas abatidas (Nivel / Total): <strong>${eng.levelKills} / ${eng.totalKills}</strong></div>
-          <div>📦 Suministros y secretos: <strong>${eng.levelSecrets}</strong></div>
-          <div>🚪 Sectores superados: <strong>${eng.level.numSectors}</strong></div>
+          <div>⚔️ Amenazas abatidas: <strong>${eng.levelKills} / ${eng.totalKills}</strong></div>
+          <div>🏅 Rango / Alarmas: <strong>${rank} (${eng.levelAlarms} alarmas)</strong></div>
+          <div>🔧 Planos de Mejora: <strong>${upgPts} disp.</strong></div>
+          ${upgBtns}
         `;
+        clearStats.querySelectorAll('[data-upg-id]').forEach((btn) => {
+          btn.addEventListener('click', () => eng.buyWeaponUpgrade(btn.dataset.upgId));
+        });
         nextLevelBtn.classList.toggle('hidden', Boolean(net && net.isClient));
       }
     } else if (eng.state === GAME_STATE.DEFEAT) {
@@ -727,7 +744,10 @@ startSoloBtn.addEventListener('click', () => {
   engine.localSlot = 0;
   updateRoomHudPill();
   const nick = inputNick.value.trim() || 'ALFA';
-  const seed = Math.floor(Math.random() * 1e9) >>> 0;
+  const customSeedRaw = document.getElementById('inputCustomSeed')?.value.trim();
+  const seed = customSeedRaw
+    ? (Array.from(customSeedRaw).reduce((h, ch) => (Math.imul(31, h) + ch.charCodeAt(0)) | 0, 0) >>> 0)
+    : (Math.floor(Math.random() * 1e9) >>> 0);
   const { mode, teamMode } = parseSelectedMode(cfgGameMode.value);
   const meta = loadMetaProgress();
   engine.startRun([{ slot: 0, name: nick, color: '#4ade80', skin: userProfile.skin }], seed, true, mode, teamMode, { metaMaxDepth: meta.maxDepth });
@@ -912,6 +932,24 @@ if (cfgExtractionMode) {
   cfgExtractionMode.checked = userSettings.extractionMode !== false;
   cfgExtractionMode.addEventListener('change', () => {
     userSettings.extractionMode = cfgExtractionMode.checked;
+    saveSettings();
+    engine.applySettings(userSettings);
+  });
+}
+const cfgGhostMutator = document.getElementById('cfgGhostMutator');
+const cfgDarknessMutator = document.getElementById('cfgDarknessMutator');
+if (cfgGhostMutator) {
+  cfgGhostMutator.checked = Boolean(userSettings.ghostMutator);
+  cfgGhostMutator.addEventListener('change', () => {
+    userSettings.ghostMutator = cfgGhostMutator.checked;
+    saveSettings();
+    engine.applySettings(userSettings);
+  });
+}
+if (cfgDarknessMutator) {
+  cfgDarknessMutator.checked = Boolean(userSettings.darknessMutator);
+  cfgDarknessMutator.addEventListener('change', () => {
+    userSettings.darknessMutator = cfgDarknessMutator.checked;
     saveSettings();
     engine.applySettings(userSettings);
   });
