@@ -8,9 +8,9 @@ import {
   VIEW_W,
   WEAPONS,
 } from './infiltration/config.js';
-import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js';
-import { NetworkRoomManager } from './infiltration/network.js';
-import { InfiltrationRenderer } from './infiltration/renderer.js';
+import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js?v=7';
+import { NetworkRoomManager } from './infiltration/network.js?v=7';
+import { InfiltrationRenderer } from './infiltration/renderer.js?v=7';
 
 const BIOME_ICONS = {
   FOREST: '🌲',

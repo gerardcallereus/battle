@@ -11,6 +11,7 @@ import {
   TILE_SIZE,
   VIEW_H,
   VIEW_W,
+  WEAPONS,
 } from './config.js';
 import { GAME_STATE } from './engine.js';
 
@@ -484,8 +485,13 @@ export class InfiltrationRenderer {
 
     // Mira circular 360° (A/D giran en círculo, W/S ajustan radio según el arma)
     if (localPlayer && !localPlayer.downed && !localPlayer.hiddenInPropId && engine.state === GAME_STATE.PLAYING) {
-      const activeItem = engine.getActiveSlotItem(localPlayer);
-      this._drawAimReticle(ctx, localPlayer, activeItem, engine.getAimProfile(activeItem), engine.frame);
+      const activeItem = engine.getActiveSlotItem
+        ? engine.getActiveSlotItem(localPlayer)
+        : (localPlayer.hotbar && localPlayer.hotbar[localPlayer.activeSlot]);
+      const def = activeItem?.kind === 'gadget'
+        ? GADGETS[activeItem.id]
+        : WEAPONS[activeItem?.id || 'PISTOL_S'];
+      this._drawAimReticle(ctx, localPlayer, activeItem, { adjustable: Boolean(def?.adjustableAim) }, engine.frame);
     }
 
     ctx.font = 'bold 9px monospace';
