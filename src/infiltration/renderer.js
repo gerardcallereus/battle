@@ -13,7 +13,7 @@ import {
   VIEW_H,
   VIEW_W,
   WEAPONS,
-} from './config.js?v=13';
+} from './config.js?v=14';
 import { GAME_STATE } from './engine.js';
 
 export class InfiltrationRenderer {
@@ -459,15 +459,17 @@ export class InfiltrationRenderer {
     }
 
     const multiSquad = engine.players.length > 1;
+    const isRace = Boolean(level.isRaceArena);
     for (const op of engine.players) {
       if (op.hiddenInPropId) continue;
       this._drawOperative(
         ctx,
         op,
         op === localPlayer,
-        multiSquad,
+        multiSquad || isRace,
         op === engine.nearbyDownedAlly,
-        engine.frame
+        engine.frame,
+        isRace
       );
     }
 
@@ -1277,7 +1279,7 @@ export class InfiltrationRenderer {
     }
   }
 
-  _drawOperative(ctx, p, isLocal, showTags, showRevivePrompt, frame) {
+  _drawOperative(ctx, p, isLocal, showTags, showRevivePrompt, frame, isRace = false) {
     const x = Math.round(p.x);
     const y = Math.round(p.y);
 
@@ -1375,12 +1377,16 @@ export class InfiltrationRenderer {
     ctx.restore();
 
     if (showTags) {
+      const teamLabel = isRace ? `[${p.team || 'A'}] ` : '';
+      const label = `${teamLabel}${p.name}`;
+      const tagColor = isRace ? (p.team === 'B' ? '#f87171' : '#60a5fa') : p.color;
       ctx.font = 'bold 8px monospace';
       ctx.textAlign = 'center';
-      ctx.fillStyle = 'rgba(0,0,0,0.65)';
-      ctx.fillRect(x - 24, y - 24, 48, 10);
-      ctx.fillStyle = p.color;
-      ctx.fillText(p.name, x, y - 16);
+      const tw = Math.max(48, label.length * 5.2 + 10);
+      ctx.fillStyle = 'rgba(0,0,0,0.72)';
+      ctx.fillRect(x - tw * 0.5, y - 24, tw, 10);
+      ctx.fillStyle = tagColor;
+      ctx.fillText(label, x, y - 16);
     }
 
     if (p.reloadTimer > 0) {

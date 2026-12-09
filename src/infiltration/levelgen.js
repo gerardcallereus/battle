@@ -9,7 +9,7 @@ import {
   MAX_CAMPAIGN_LEVEL,
   PROP_TYPES,
   TILE_SIZE,
-} from './config.js?v=13';
+} from './config.js?v=14';
 import { computeBestOpenDirection, isWalkSegmentClear } from './los.js';
 
 // Generador procedural de Fortaleses Úniques (en U, L, Circular, Illes amb Ponts, Creu i Ziga-zaga)
@@ -1261,11 +1261,22 @@ export function generateLevel(depth, seed) {
   };
 }
 
-// ==================== ARENA LABERÍNTICA 54x54: LAVA, PONTS, LÀSERS I TRAMPES (1v1 / 2v2) ====================
+// ==================== ARENA LABERÍNTICA ALEATORIA 54x54 (1v1 / 2v2) ====================
+const RACE_ARENA_TYPES = [
+  'CITADEL_RINGS',
+  'TWIN_RIVERS',
+  'DIAMOND_REACTOR',
+  'LABYRINTH_SECTOR',
+  'LAVA_CROSSROADS',
+  'FOUR_BASTIONS',
+];
+
 export function generateRaceArena(seed, teamMode = '1v1') {
   const rng = mulberry32((seed ^ 0x9e3779b9) >>> 0);
   const ri = (a, b) => a + Math.floor(rng() * (b - a + 1));
-  const biome = BIOMES[seed % BIOMES.length];
+  const biome = BIOMES[Math.abs(seed) % BIOMES.length];
+  const arenaType = RACE_ARENA_TYPES[Math.floor(rng() * RACE_ARENA_TYPES.length)];
+  const hazardCell = rng() < 0.55 ? CELL.LAVA : CELL.WATER;
 
   const SIZE = 54;
   const cols = SIZE;
@@ -1293,53 +1304,133 @@ export function generateRaceArena(seed, teamMode = '1v1') {
       }
     }
   };
+  const fillHazard = (r0, c0, r1, c1) => {
+    for (let r = r0; r <= r1; r++) {
+      for (let c = c0; c <= c1; c++) {
+        if (r > 0 && r < rows - 1 && c > 0 && c < cols - 1) setCell(r, c, hazardCell, hazardCell);
+      }
+    }
+  };
 
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) setCell(r, c, CELL.STEEL, CELL.STONE_FLOOR);
   }
   carveRect(1, 1, rows - 2, cols - 2, CELL.GRASS);
 
+  // Rutes perimetrals i eixos base
   carveRect(2, 2, 5, cols - 3, CELL.STONE_FLOOR);
   carveRect(rows - 6, 2, rows - 3, cols - 3, CELL.STONE_FLOOR);
   carveRect(2, 2, rows - 3, 5, CELL.STONE_FLOOR);
   carveRect(2, cols - 6, rows - 3, cols - 3, CELL.STONE_FLOOR);
-
-  carveRect(12, 12, 14, cols - 13, CELL.STONE_FLOOR);
-  carveRect(rows - 15, 12, rows - 13, cols - 13, CELL.STONE_FLOOR);
-  carveRect(12, 12, rows - 13, 14, CELL.STONE_FLOOR);
-  carveRect(12, cols - 15, rows - 13, cols - 13, CELL.STONE_FLOOR);
-
   carveRect(2, 25, rows - 3, 28, CELL.STONE_FLOOR);
   carveRect(25, 2, 28, cols - 3, CELL.STONE_FLOOR);
 
-  const quadStarts = [[6, 6], [6, 30], [30, 6], [30, 30]];
-  for (const [qr, qc] of quadStarts) {
-    carveRect(qr, qc, qr + 16, qc + 16, CELL.CASTLE_FLOOR);
-    for (let i = 2; i <= 14; i += 4) {
-      for (let j = 1; j <= 15; j++) {
-        if (j === 4 || j === 8 || j === 12) continue;
-        setCell(qr + i, qc + j, (i + j) % 3 === 0 ? CELL.BRICK : CELL.STEEL, CELL.CASTLE_FLOOR);
+  if (arenaType === 'CITADEL_RINGS') {
+    carveRect(12, 12, 14, cols - 13, CELL.STONE_FLOOR);
+    carveRect(rows - 15, 12, rows - 13, cols - 13, CELL.STONE_FLOOR);
+    carveRect(12, 12, rows - 13, 14, CELL.STONE_FLOOR);
+    carveRect(12, cols - 15, rows - 13, cols - 13, CELL.STONE_FLOOR);
+
+    const quadStarts = [[6, 6], [6, 30], [30, 6], [30, 30]];
+    for (const [qr, qc] of quadStarts) {
+      carveRect(qr, qc, qr + 16, qc + 16, CELL.CASTLE_FLOOR);
+      for (let i = 2; i <= 14; i += 4) {
+        for (let j = 1; j <= 15; j++) {
+          if (j === 4 || j === 8 || j === 12) continue;
+          setCell(qr + i, qc + j, (i + j) % 3 === 0 ? CELL.BRICK : CELL.STEEL, CELL.CASTLE_FLOOR);
+        }
+      }
+      for (let j = 4; j <= 12; j += 4) {
+        for (let i = 1; i <= 15; i++) {
+          if (i === 3 || i === 7 || i === 11 || i === 15) continue;
+          setCell(qr + i, qc + j, (i + j) % 2 === 0 ? CELL.BRICK : CELL.STEEL, CELL.CASTLE_FLOOR);
+        }
+      }
+      setCell(qr + 3, qc + 3, CELL.BARREL, CELL.CASTLE_FLOOR);
+      setCell(qr + 13, qc + 13, CELL.LOW_COVER, CELL.CASTLE_FLOOR);
+    }
+  } else if (arenaType === 'TWIN_RIVERS') {
+    carveRect(6, 6, rows - 7, cols - 7, CELL.CASTLE_FLOOR);
+    fillHazard(2, 16, rows - 3, 17);
+    fillHazard(2, 36, rows - 3, 37);
+    for (const brR of [8, 26, 44]) {
+      carveRect(brR, 16, brR + 2, 17, CELL.BRIDGE);
+      carveRect(brR, 36, brR + 2, 37, CELL.BRIDGE);
+    }
+    for (let r = 8; r <= 44; r += 6) {
+      for (let c = 8; c <= 44; c += 6) {
+        if (Math.abs(r - 26) <= 6 && Math.abs(c - 26) <= 6) continue;
+        if (c >= 15 && c <= 18) continue;
+        if (c >= 35 && c <= 38) continue;
+        setCell(r, c, rng() < 0.5 ? CELL.BRICK : CELL.STEEL, CELL.CASTLE_FLOOR);
+        setCell(r, c + 1, CELL.BRICK, CELL.CASTLE_FLOOR);
       }
     }
-    for (let j = 4; j <= 12; j += 4) {
-      for (let i = 1; i <= 15; i++) {
-        if (i === 3 || i === 7 || i === 11 || i === 15) continue;
-        setCell(qr + i, qc + j, (i + j) % 2 === 0 ? CELL.BRICK : CELL.STEEL, CELL.CASTLE_FLOOR);
+  } else if (arenaType === 'DIAMOND_REACTOR') {
+    const mid = 26.5;
+    for (let r = 5; r <= 48; r++) {
+      for (let c = 5; c <= 48; c++) {
+        const manh = Math.abs(r - mid) + Math.abs(c - mid);
+        if (manh >= 24 && manh <= 27) setCell(r, c, (r + c) % 3 === 0 ? CELL.BRICK : CELL.STEEL, CELL.CASTLE_FLOOR);
+        else if (manh >= 12 && manh <= 14) setCell(r, c, hazardCell, hazardCell);
+        else if (manh < 24) setCell(r, c, CELL.CASTLE_FLOOR, CELL.CASTLE_FLOOR);
       }
     }
-    setCell(qr + 3, qc + 3, CELL.BARREL, CELL.CASTLE_FLOOR);
-    setCell(qr + 13, qc + 13, CELL.LOW_COVER, CELL.CASTLE_FLOOR);
-    setCell(qr + 3, qc + 13, CELL.CRATE, CELL.CASTLE_FLOOR);
-    setCell(qr + 13, qc + 3, CELL.BOOKSHELF, CELL.CASTLE_FLOOR);
+    carveRect(10, 25, 16, 28, CELL.BRIDGE);
+    carveRect(37, 25, 43, 28, CELL.BRIDGE);
+    carveRect(25, 10, 28, 16, CELL.BRIDGE);
+    carveRect(25, 37, 28, 43, CELL.BRIDGE);
+    carveRect(25, 2, 28, 51, CELL.STONE_FLOOR);
+    carveRect(2, 25, 51, 28, CELL.STONE_FLOOR);
+  } else if (arenaType === 'LABYRINTH_SECTOR') {
+    carveRect(6, 6, rows - 7, cols - 7, CELL.CASTLE_FLOOR);
+    for (let r = 8; r <= 45; r += 4) {
+      for (let c = 8; c <= 45; c += 4) {
+        if (Math.abs(r - 26) <= 7 && Math.abs(c - 26) <= 7) continue;
+        const wallMat = rng() < 0.55 ? CELL.BRICK : CELL.STEEL;
+        setCell(r, c, wallMat, CELL.CASTLE_FLOOR);
+        if (rng() < 0.7) setCell(r + 1, c, CELL.BRICK, CELL.CASTLE_FLOOR);
+        if (rng() < 0.7) setCell(r, c + 1, CELL.LOW_COVER, CELL.CASTLE_FLOOR);
+      }
+    }
+  } else if (arenaType === 'LAVA_CROSSROADS') {
+    carveRect(6, 6, rows - 7, cols - 7, CELL.CASTLE_FLOOR);
+    fillHazard(15, 2, 16, cols - 3);
+    fillHazard(37, 2, 38, cols - 3);
+    fillHazard(2, 15, rows - 3, 16);
+    fillHazard(2, 37, rows - 3, 38);
+    for (const p of [7, 26, 45]) {
+      carveRect(15, p, 16, p + 2, CELL.BRIDGE);
+      carveRect(37, p, 38, p + 2, CELL.BRIDGE);
+      carveRect(p, 15, p + 2, 16, CELL.BRIDGE);
+      carveRect(p, 37, p + 2, 38, CELL.BRIDGE);
+    }
+  } else {
+    // FOUR_BASTIONS
+    const bastions = [[6, 6], [6, 33], [33, 6], [33, 33]];
+    for (const [br, bc] of bastions) {
+      carveRect(br, bc, br + 14, bc + 14, CELL.CASTLE_FLOOR);
+      for (let r = br; r <= br + 14; r++) {
+        for (let c = bc; c <= bc + 14; c++) {
+          if (r === br || r === br + 14 || c === bc || c === bc + 14) {
+            if (Math.abs(r - (br + 7)) > 1 && Math.abs(c - (bc + 7)) > 1) {
+              setCell(r, c, (r + c) % 2 === 0 ? CELL.BRICK : CELL.STEEL, CELL.CASTLE_FLOOR);
+            }
+          }
+        }
+      }
+      setCell(br + 4, bc + 4, CELL.CRATE, CELL.CASTLE_FLOOR);
+      setCell(br + 10, bc + 10, CELL.BARREL, CELL.CASTLE_FLOOR);
+    }
   }
 
-  // Fossat de lava i ponts
+  // Fossat central protector de l'Àguila amb 8 ponts simètrics
   const lavaMin = 19;
   const lavaMax = 34;
   for (let r = lavaMin; r <= lavaMax; r++) {
     for (let c = lavaMin; c <= lavaMax; c++) {
       if (r <= lavaMin + 1 || r >= lavaMax - 1 || c <= lavaMin + 1 || c >= lavaMax - 1) {
-        setCell(r, c, CELL.LAVA, CELL.LAVA);
+        setCell(r, c, hazardCell, hazardCell);
       }
     }
   }
@@ -1389,6 +1480,7 @@ export function generateRaceArena(seed, teamMode = '1v1') {
     [48, 26, weaponPools[ri(0, weaponPools.length - 1)]],
   ];
   lootCoords.forEach(([c, r, typeKey], i) => {
+    if (!FLOOR_CELLS.has(grid[r]?.[c])) carveRect(r, c, r, c, CELL.STONE_FLOOR);
     const p = tc(c, r);
     lootContainers.push({ id: i + 1, x: p.x, y: p.y, typeKey, opened: false });
   });
@@ -1509,7 +1601,8 @@ export function generateRaceArena(seed, teamMode = '1v1') {
   };
 
   return {
-    name: `Laberint Volcànic 54×54 (${teamMode.toUpperCase()}) — ¡Carrera al Águila!`,
+    name: `${arenaType} 54×54 (${teamMode.toUpperCase()}) — ¡Carrera al Águila!`,
+    arenaType,
     isRaceArena: true,
     teamMode,
     biome,

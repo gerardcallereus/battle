@@ -937,3 +937,31 @@ kbd {
   color: var(--text-main);
   font-size: 0.88em;
 }
+
+.versus-table-wrap {
+  grid-column: 1 / -1;
+  margin-top: 6px;
+  overflow-x: auto;
+}
+.versus-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  background: rgba(15, 23, 42, 0.72);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.versus-table th,
+.versus-table td {
+  padding: 5px 8px;
+  text-align: center;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+}
+.versus-table th {
+  background: rgba(30, 41, 59, 0.9);
+  color: #facc15;
+  font-weight: 700;
+}
+.versus-win-row {
+  background: rgba(250, 204, 21, 0.14);
+}

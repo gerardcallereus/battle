@@ -22,7 +22,7 @@ import {
   VIEW_W,
   WEAPON_ORDER,
   WEAPONS,
-} from './config.js?v=13';
+} from './config.js?v=14';
 import {
   pickConversationPair,
   pickEnemyIdleLine,
@@ -192,6 +192,7 @@ export class InfiltrationEngine {
       respawnTimer: 0,
       invulnTimer: 0,
       team: slot % 2 === 0 ? 'A' : 'B',
+      stats: { pvpKills: 0, deaths: 0, coreDamage: 0, aiKills: 0 },
       speedMult: 1.0, damageMult: 1.0,
       slowTimer: 0,
       sprinting: false, inBush: false, downed: false,
@@ -2069,6 +2070,13 @@ export class InfiltrationEngine {
     const def = ENEMY_DEFS[e.kind];
     this.levelKills++;
     this.totalKills++;
+    if (killerSlot !== null && killerSlot !== undefined) {
+      const killerOp = this.players.find((pl) => pl.slot === killerSlot);
+      if (killerOp) {
+        if (!killerOp.stats) killerOp.stats = { pvpKills: 0, deaths: 0, coreDamage: 0, aiKills: 0 };
+        killerOp.stats.aiKills++;
+      }
+    }
 
     for (const op of this.players) {
       if (!op.downed && (op.slot === killerSlot || killerSlot === null)) {
@@ -2236,8 +2244,14 @@ export class InfiltrationEngine {
       op.downed = true;
       if (this.gameMode === GAME_MODE.EAGLE_RACE) {
         op.respawnTimer = 240;
+        if (!op.stats) op.stats = { pvpKills: 0, deaths: 0, coreDamage: 0, aiKills: 0 };
+        op.stats.deaths++;
         const killer = attackerSlot !== null ? this.players.find((pl) => pl.slot === attackerSlot) : null;
         if (killer) {
+          if (killer.slot !== op.slot) {
+            if (!killer.stats) killer.stats = { pvpKills: 0, deaths: 0, coreDamage: 0, aiKills: 0 };
+            killer.stats.pvpKills++;
+          }
           this._addFloatingText(op.x, op.y - 20, `💀 ${killer.name} ABATIÓ A ${op.name} (4s)`, '#f87171');
         } else {
           this._addFloatingText(op.x, op.y - 20, `💀 ${op.name} · REAPARECE EN 4s`, '#f87171');
@@ -2257,6 +2271,11 @@ export class InfiltrationEngine {
     if (this.gameMode === GAME_MODE.EAGLE_RACE && attackerSlot !== null) {
       const team = attackerSlot % 2 === 0 ? 'A' : 'B';
       this.raceDamage[team] = (this.raceDamage[team] || 0) + actualDmg;
+      const atkOp = this.players.find((pl) => pl.slot === attackerSlot);
+      if (atkOp) {
+        if (!atkOp.stats) atkOp.stats = { pvpKills: 0, deaths: 0, coreDamage: 0, aiKills: 0 };
+        atkOp.stats.coreDamage += Math.round(actualDmg);
+      }
     }
     if (core.hp > 0 && this.eagleAttackNotifyCooldown <= 0) {
       this.eagleAttackNotifyCooldown = 240;
@@ -3402,6 +3421,7 @@ export class InfiltrationEngine {
         stamina: Math.round(p.stamina), maxStamina: p.maxStamina,
         inBush: p.inBush, downed: p.downed, cloaked: p.cloaked,
         rt: p.respawnTimer || 0, iv: p.invulnTimer || 0, team: p.team || 'A',
+        st: p.stats || { pvpKills: 0, deaths: 0, coreDamage: 0, aiKills: 0 },
         hiddenInPropId: p.hiddenInPropId,
         abilities: p.abilities,
         reloadTimer: p.reloadTimer,
@@ -3549,6 +3569,7 @@ export class InfiltrationEngine {
         respawnTimer: sp.rt || 0,
         invulnTimer: sp.iv || 0,
         team: sp.team || 'A',
+        stats: sp.st || { pvpKills: 0, deaths: 0, coreDamage: 0, aiKills: 0 },
         activeSlot: isLocal && localSlotSel < sp.hotbar.length ? localSlotSel : sp.activeSlot,
       };
     });

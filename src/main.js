@@ -12,10 +12,10 @@ import {
   VIEW_H,
   VIEW_W,
   WEAPONS,
-} from './infiltration/config.js?v=13';
-import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js?v=13';
-import { NetworkRoomManager } from './infiltration/network.js?v=13';
-import { InfiltrationRenderer } from './infiltration/renderer.js?v=13';
+} from './infiltration/config.js?v=14';
+import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js?v=14';
+import { NetworkRoomManager } from './infiltration/network.js?v=14';
+import { InfiltrationRenderer } from './infiltration/renderer.js?v=14';
 
 const STORAGE_SETTINGS_KEY = 'ironEagleSettings_v1';
 const STORAGE_PROFILE_KEY = 'ironEagleProfile_v1';
@@ -282,6 +282,7 @@ function setNetMessage(msg, isError = false) {
 function renderRosterUI(roster, localSlot) {
   rosterCount.textContent = String(roster.length);
   rosterList.innerHTML = '';
+  const isVersus = lobbyGameMode && (lobbyGameMode.value === 'RACE_1V1' || lobbyGameMode.value === 'RACE_2V2');
   for (const member of roster) {
     const li = document.createElement('li');
     li.className = 'roster-item';
@@ -289,13 +290,23 @@ function renderRosterUI(roster, localSlot) {
     if (member.isHost) tags.push('HOST');
     if (member.slot === localSlot) tags.push('TÚ');
     const tagStr = tags.length > 0 ? ` (${tags.join(' · ')})` : '';
+    const team = member.slot % 2 === 0 ? 'A' : 'B';
+    const teamBadge = isVersus
+      ? `<span style="margin-left:6px;padding:1px 6px;border-radius:4px;font-size:11px;font-weight:700;background:${team === 'A' ? 'rgba(59,130,246,0.22)' : 'rgba(239,68,68,0.22)'};color:${team === 'A' ? '#93c5fd' : '#fca5a5'}">${team === 'A' ? '🔵 EQ.A' : '🔴 EQ.B'}</span>`
+      : '';
     const sk = OPERATIVE_SKINS[member.skin] || OPERATIVE_SKINS.COMMANDO;
     li.innerHTML = `
-      <span><span class="roster-dot" style="background:${sk.coat}"></span><strong>${member.name}</strong>${tagStr}</span>
+      <span><span class="roster-dot" style="background:${sk.coat}"></span><strong>${member.name}</strong>${tagStr}${teamBadge}</span>
       <span style="color:#cbd5e1">${sk.badge} ${sk.name}</span>
     `;
     rosterList.appendChild(li);
   }
+}
+
+if (lobbyGameMode) {
+  lobbyGameMode.addEventListener('change', () => {
+    if (net && Array.isArray(net.roster)) renderRosterUI(net.roster, net.localSlot);
+  });
 }
 
 function updateRoomHudPill() {
@@ -318,18 +329,51 @@ const uiCallbacks = {
       const secs = (eng.levelFrames / 60).toFixed(1);
       if (eng.gameMode === GAME_MODE.EAGLE_RACE) {
         const w = eng.raceWinner || { name: 'OPERATIVO', team: 'A' };
+        const winTeam = w.team || 'A';
+        const winTeamLabel = winTeam === 'A' ? 'EQUIPO A (AZUL)' : 'EQUIPO B (ROJO)';
+        const teamAPlayers = eng.players.filter((pl) => (pl.team || (pl.slot % 2 === 0 ? 'A' : 'B')) === 'A');
+        const teamBPlayers = eng.players.filter((pl) => (pl.team || (pl.slot % 2 === 0 ? 'A' : 'B')) === 'B');
+        const winnersList = (winTeam === 'A' ? teamAPlayers : teamBPlayers).map((pl) => pl.name).join(' & ') || w.name;
         clearTitle.innerHTML =
           eng.raceTeamMode === '2v2'
-            ? `🏆 ¡EQUIPO <span>${w.team}</span> GANA LA CARRERA!`
-            : `🏆 ¡<span>${w.name}</span> DESTRUYÓ EL ÁGUILA!`;
-        clearNextBiome.textContent = `Tiempo de carrera: ${secs}s · Horda alcanzada: #${eng.hordeWave}`;
+            ? `🏆 ¡${winTeamLabel} GANA!`
+            : `🏆 ¡<span>${w.name}</span> GANA EL DUELO!`;
+        clearNextBiome.textContent = `Ganadores: ${winnersList} · Arena: ${eng.level.arenaType || '54×54'} · Tiempo: ${secs}s · Horda #${eng.hordeWave}`;
+        const sortedOps = [...eng.players].sort((a, b) => {
+          const sa = a.stats || {};
+          const sb = b.stats || {};
+          return ((sb.coreDamage || 0) + (sb.pvpKills || 0) * 120) - ((sa.coreDamage || 0) + (sa.pvpKills || 0) * 120);
+        });
+        const rowsHtml = sortedOps.map((pl) => {
+          const t = pl.team || (pl.slot % 2 === 0 ? 'A' : 'B');
+          const st = pl.stats || { pvpKills: 0, deaths: 0, coreDamage: 0, aiKills: 0 };
+          const isWin = t === winTeam;
+          return `
+            <tr class="${isWin ? 'versus-win-row' : ''}">
+              <td>${t === 'A' ? '🔵 A' : '🔴 B'}</td>
+              <td><strong>${isWin ? '🏆 ' : ''}${pl.name}</strong></td>
+              <td>${st.pvpKills || 0}</td>
+              <td>${st.deaths || 0}</td>
+              <td>${st.coreDamage || 0}</td>
+              <td>${st.aiKills || 0}</td>
+            </tr>
+          `;
+        }).join('');
         clearStats.innerHTML = `
-          <div>🥇 Golpe final al Águila: <strong>${w.name} (Equipo ${w.team})</strong></div>
-          <div>🔵 Daño Equipo A (SW/NW): <strong>${eng.raceDamage?.A ?? 0}</strong></div>
-          <div>🔴 Daño Equipo B (NE/SE): <strong>${eng.raceDamage?.B ?? 0}</strong></div>
-          <div>⚔️ Enemigos abatidos: <strong>${eng.totalKills}</strong></div>
+          <div>🥇 Golpe final: <strong>${w.name} (${winTeam === 'A' ? '🔵 Eq. A' : '🔴 Eq. B'})</strong></div>
+          <div>🔵 Eq. A (${teamAPlayers.map((p) => p.name).join(', ') || '—'}): <strong>${eng.raceDamage?.A ?? 0} daño</strong></div>
+          <div>🔴 Eq. B (${teamBPlayers.map((p) => p.name).join(', ') || '—'}): <strong>${eng.raceDamage?.B ?? 0} daño</strong></div>
+          <div>⚔️ Bajas IA totales: <strong>${eng.totalKills}</strong></div>
+          <div class="versus-table-wrap">
+            <table class="versus-table">
+              <thead>
+                <tr><th>Equipo</th><th>Jugador</th><th>PvP</th><th>Muertes</th><th>Daño Águila</th><th>IA</th></tr>
+              </thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
         `;
-        nextLevelBtn.textContent = '↻ REVANCHA EN ARENA';
+        nextLevelBtn.textContent = '↻ NUEVA ARENA ALEATORIA';
         nextLevelBtn.classList.toggle('hidden', Boolean(net && net.isClient));
       } else if (eng.depth >= MAX_CAMPAIGN_LEVEL) {
         clearTitle.innerHTML = `👑 ¡VICTORIA SUPREMA <span>20/${MAX_CAMPAIGN_LEVEL}</span>!`;
@@ -374,15 +418,21 @@ const uiCallbacks = {
     const core = eng.level.eagleCore;
     const bId = eng.level.biomeId || 'CASTLE';
     if (eng.gameMode === GAME_MODE.EAGLE_RACE) {
-      levelPill.textContent = `🦅 ${eng.raceTeamMode.toUpperCase()} · Horda #${eng.hordeWave}`;
+      levelPill.textContent = `🦅 ${eng.raceTeamMode.toUpperCase()} · ${eng.level.arenaType || 'ARENA'} · Horda #${eng.hordeWave}`;
     } else {
       levelPill.textContent = `${BIOME_ICONS[bId] || '🏰'} N${eng.depth}/${MAX_CAMPAIGN_LEVEL} · ${BIOME_SHORT[bId] || 'Castillo'}`;
     }
     levelPill.title = eng.level.name;
     cntKeys.textContent = String(eng.keycards ?? 0);
+    if (keycardPill) keycardPill.classList.toggle('hidden', eng.gameMode === GAME_MODE.EAGLE_RACE);
 
     alertBadge.classList.remove('hidden-state', 'suspicious-state', 'alarm-state');
-    if (eng.globalAlert === ALERT_STATE.ALARM) {
+    if (eng.gameMode === GAME_MODE.EAGLE_RACE) {
+      const teamANames = eng.players.filter((pl) => (pl.team || (pl.slot % 2 === 0 ? 'A' : 'B')) === 'A').map((pl) => pl.name).join('+') || '—';
+      const teamBNames = eng.players.filter((pl) => (pl.team || (pl.slot % 2 === 0 ? 'A' : 'B')) === 'B').map((pl) => pl.name).join('+') || '—';
+      alertBadge.classList.add('suspicious-state');
+      alertBadge.textContent = `🔵 A [${teamANames}] ${eng.raceDamage?.A ?? 0}  ⚔️  🔴 B [${teamBNames}] ${eng.raceDamage?.B ?? 0}`;
+    } else if (eng.globalAlert === ALERT_STATE.ALARM) {
       alertBadge.classList.add('alarm-state');
       const secLeft = eng.alarmTimer > 0 ? ` (${(eng.alarmTimer / 60).toFixed(1)}s)` : '';
       alertBadge.textContent = `🔴 ¡ALARMA!${secLeft}`;
