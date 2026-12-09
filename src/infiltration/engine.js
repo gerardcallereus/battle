@@ -22,7 +22,7 @@ import {
   VIEW_W,
   WEAPON_ORDER,
   WEAPONS,
-} from './config.js?v=12';
+} from './config.js?v=13';
 import {
   pickConversationPair,
   pickEnemyIdleLine,
@@ -2463,17 +2463,20 @@ export class InfiltrationEngine {
 
   // ==================== IA INTELIGENTE (BFS + ANTI-ATASCO + 21 CLASES) ====================
   _navigateSmartTowards(e, tx, ty, speed, isDrone = false) {
+    if (!e || !Number.isFinite(e.x) || !Number.isFinite(e.y) || !Number.isFinite(tx) || !Number.isFinite(ty)) return;
+    if (!Number.isFinite(e.facing)) e.facing = 0;
     let stepX = tx;
     let stepY = ty;
     // Si hay un muro entre el enemigo y su destino, usar BFS para rodearlo por pasillos/puertas!
     if (!isWalkSegmentClear(this.level, e.x, e.y, tx, ty, isDrone)) {
       const nextTile = findNextGridStep(this.level, e.x, e.y, tx, ty, isDrone);
-      if (nextTile) {
+      if (nextTile && Number.isFinite(nextTile.x) && Number.isFinite(nextTile.y)) {
         stepX = nextTile.x;
         stepY = nextTile.y;
       }
     }
     const ta = Math.atan2(stepY - e.y, stepX - e.x);
+    if (!Number.isFinite(ta)) return;
     e.facing += Math.max(-0.14, Math.min(0.14, angleDiff(e.facing, ta)));
 
     const prevX = e.x;

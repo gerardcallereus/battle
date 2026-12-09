@@ -1,4 +1,4 @@
-import { CELL, TILE_SIZE } from './config.js?v=12';
+import { CELL, TILE_SIZE } from './config.js?v=13';
 
 export function isCellOpaque(cell) {
   return (
@@ -38,6 +38,7 @@ export function isCellSolidDrone(cell) {
 }
 
 export function angleDiff(a, b) {
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return 0;
   let d = b - a;
   while (d > Math.PI) d -= Math.PI * 2;
   while (d < -Math.PI) d += Math.PI * 2;
@@ -45,6 +46,15 @@ export function angleDiff(a, b) {
 }
 
 export function castVisionRay(level, ox, oy, angle, maxDist) {
+  if (
+    !level?.grid ||
+    !Number.isFinite(ox) ||
+    !Number.isFinite(oy) ||
+    !Number.isFinite(angle) ||
+    !Number.isFinite(maxDist)
+  ) {
+    return { x: Number.isFinite(ox) ? ox : 0, y: Number.isFinite(oy) ? oy : 0, hit: true, dist: 0 };
+  }
   const step = 4;
   const dx = Math.cos(angle);
   const dy = Math.sin(angle);
@@ -56,7 +66,7 @@ export function castVisionRay(level, ox, oy, angle, maxDist) {
     const py = oy + dy * dist;
     const c = Math.floor(px / TILE_SIZE);
     const r = Math.floor(py / TILE_SIZE);
-    if (r < 0 || r >= level.rows || c < 0 || c >= level.cols) {
+    if (!(r >= 0 && r < level.rows && c >= 0 && c < level.cols)) {
       return { x: px, y: py, hit: true, dist };
     }
     if (isCellOpaque(level.grid[r][c])) {
@@ -157,6 +167,9 @@ export function computeBestOpenDirection(level, ox, oy, maxDist = 210) {
 
 // Comprueba si se puede caminar en línea recta entre dos puntos sin chocar con celdas sólidas
 export function isWalkSegmentClear(level, x1, y1, x2, y2, isDrone = false) {
+  if (!level?.grid || !Number.isFinite(x1) || !Number.isFinite(y1) || !Number.isFinite(x2) || !Number.isFinite(y2)) {
+    return false;
+  }
   const dist = Math.hypot(x2 - x1, y2 - y1);
   if (dist < 4) return true;
   const steps = Math.ceil(dist / 10);
@@ -167,7 +180,7 @@ export function isWalkSegmentClear(level, x1, y1, x2, y2, isDrone = false) {
     for (const [ox, oy] of [[0, 0], [-8, -8], [8, -8], [-8, 8], [8, 8]]) {
       const c = Math.floor((px + ox) / TILE_SIZE);
       const r = Math.floor((py + oy) / TILE_SIZE);
-      if (r < 0 || r >= level.rows || c < 0 || c >= level.cols) return false;
+      if (!(r >= 0 && r < level.rows && c >= 0 && c < level.cols)) return false;
       const cell = level.grid[r][c];
       if (isDrone ? isCellSolidDrone(cell) : isCellSolidGround(cell)) return false;
     }
@@ -177,6 +190,9 @@ export function isWalkSegmentClear(level, x1, y1, x2, y2, isDrone = false) {
 
 // Pathfinding BFS ligero en cuadrícula para que los enemigos rodeen muros y crucen puertas sin encallarse
 export function findNextGridStep(level, sx, sy, tx, ty, isDrone = false, maxNodes = 260) {
+  if (!level?.grid || !Number.isFinite(sx) || !Number.isFinite(sy) || !Number.isFinite(tx) || !Number.isFinite(ty)) {
+    return null;
+  }
   const sc = Math.floor(sx / TILE_SIZE);
   const sr = Math.floor(sy / TILE_SIZE);
   const tc = Math.floor(tx / TILE_SIZE);
@@ -185,7 +201,7 @@ export function findNextGridStep(level, sx, sy, tx, ty, isDrone = false, maxNode
   if (sc === tc && sr === tr) return { x: tx, y: ty };
   const cols = level.cols;
   const rows = level.rows;
-  if (sr < 0 || sr >= rows || sc < 0 || sc >= cols) return null;
+  if (!(sr >= 0 && sr < rows && sc >= 0 && sc < cols)) return null;
 
   const startKey = sr * cols + sc;
   const targetKey = tr * cols + tc;

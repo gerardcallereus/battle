@@ -9,7 +9,7 @@ import {
   MAX_CAMPAIGN_LEVEL,
   PROP_TYPES,
   TILE_SIZE,
-} from './config.js?v=12';
+} from './config.js?v=13';
 import { computeBestOpenDirection, isWalkSegmentClear } from './los.js';
 
 // Generador procedural de Fortaleses Úniques (en U, L, Circular, Illes amb Ponts, Creu i Ziga-zaga)
@@ -181,18 +181,54 @@ export function generateLevel(depth, seed) {
   let coreR = 4;
 
   const addRoom = (r0, c0, r1, c1, sector = 0, forcedTheme = null, isSecret = false) => {
-    if (r1 - r0 < 3 || c1 - c0 < 3) return null;
+    // Limitar la mida màxima de les habitacions perquè no siguin sales gegants buides
+    const cr1 = Math.min(r1, r0 + 5);
+    const cc1 = Math.min(c1, c0 + 5);
+    if (cr1 - r0 < 3 || cc1 - c0 < 3) return null;
     const theme = isSecret ? 'ARMORY' : forcedTheme || pick(ROOM_THEMES);
     const floorType =
       theme === 'GARDEN' ? CELL.GRASS :
       theme === 'OFFICE' && chance(0.55) ? CELL.RED_CARPET :
       CELL.CASTLE_FLOOR;
-    // Perímetre de mur amb 1 o 2 obertures garantides cap als passadissos
-    fillRect(r0 - 1, c0 - 1, r1 + 1, c1 + 1, CELL.STEEL, CELL.STONE_FLOOR);
-    carveRect(r0, c0, r1, c1, floorType);
-    const rm = { sector, theme, r0, c0, r1, c1, secret: isSecret };
+    // Perímetre de mur amb obertures garantides cap als passadissos
+    fillRect(r0 - 1, c0 - 1, cr1 + 1, cc1 + 1, CELL.STEEL, CELL.STONE_FLOOR);
+    carveRect(r0, c0, cr1, cc1, floorType);
+    const rm = { sector, theme, r0, c0, r1: cr1, c1: cc1, secret: isSecret };
     rooms.push(rm);
     return rm;
+  };
+
+  // Només construeix un pont on realment hi ha aigua/lava i connecta dues ribes transitables
+  const placeBridgeOverMoat = (r0, c0, r1, c1, dir, sector = 1) => {
+    let placedCount = 0;
+    for (let r = Math.max(1, r0); r <= Math.min(rows - 2, r1); r++) {
+      for (let c = Math.max(1, c0); c <= Math.min(cols - 2, c1); c++) {
+        if (grid[r][c] === moatCell || grid[r][c] === CELL.BRIDGE) {
+          setCell(r, c, CELL.BRIDGE, moatCell);
+          placedCount++;
+        }
+      }
+    }
+    if (placedCount > 0) {
+      // Assegurar ribes transitables als extrems del pont segons la seva direcció
+      if (dir === 'H') {
+        for (let r = Math.max(1, r0); r <= Math.min(rows - 2, r1); r++) {
+          if (c0 - 1 > 0 && grid[r][c0 - 1] === moatCell) carveFloor(r, c0 - 1, CELL.STONE_FLOOR);
+          if (c1 + 1 < cols - 1 && grid[r][c1 + 1] === moatCell) carveFloor(r, c1 + 1, CELL.STONE_FLOOR);
+        }
+      } else {
+        for (let c = Math.max(1, c0); c <= Math.min(cols - 2, c1); c++) {
+          if (r0 - 1 > 0 && grid[r0 - 1][c] === moatCell) carveFloor(r0 - 1, c, CELL.STONE_FLOOR);
+          if (r1 + 1 < rows - 1 && grid[r1 + 1][c] === moatCell) carveFloor(r1 + 1, c, CELL.STONE_FLOOR);
+        }
+      }
+      bridges.push({
+        r: Math.floor((r0 + r1) / 2),
+        c: Math.floor((c0 + c1) / 2),
+        dir,
+        sector,
+      });
+    }
   };
 
   const punchRoomDoor = (rm, side, isSecret = false) => {
@@ -257,18 +293,16 @@ export function generateLevel(depth, seed) {
     intersections.push({ sector: 0, c: 11, r: 16 });
     hRails.push({ sector: 0, r: 16, c0: 3, c1: 14 });
 
-    // Galeria Nord en U amb pont sobre el fossat + segon pont secret inferior
+    // Galeria Nord en U amb pont sobre el fossat (el fossat arriba fins a la fila 3, i el pont el creua de banda a banda!)
     carveRect(3, 15, 8, 30, CELL.STONE_FLOOR);
-    fillRect(9, 17, 10, 28, moatCell, moatCell);
-    carveRect(4, 17, 7, 28, CELL.BRIDGE); // Pont Nord principal
-    bridges.push({ r: 5, c: 22, dir: 'H', sector: 1 });
+    fillRect(3, 17, 10, 28, moatCell, moatCell);
+    placeBridgeOverMoat(4, 17, 7, 28, 'H', 1); // Pont Nord principal sobre el fossat
     addSectorDoor(5, 29, 0, false);
 
-    // Pont inferior de flanqueig amb mur de maons
-    carveRect(21, 16, 22, 29, CELL.BRIDGE);
+    // Pont inferior de flanqueig amb mur de maons sobre el fossat
+    placeBridgeOverMoat(21, 17, 22, 28, 'H', 1);
     setCell(21, 22, CELL.BRICK, CELL.BRIDGE);
     setCell(22, 22, CELL.BRICK, CELL.BRIDGE);
-    bridges.push({ r: 21, c: 19, dir: 'H', sector: 1 });
 
     // Ala Est (baixada cap al Sanctum Sud-Est)
     carveRect(3, 30, rows - 13, cols - 3, CELL.STONE_FLOOR);
@@ -309,12 +343,11 @@ export function generateLevel(depth, seed) {
     vRails.push({ sector: 0, c: 10, r0: 14, r1: rows - 11 });
     intersections.push({ sector: 0, c: 10, r: 21 });
 
-    // Braç horitzontal Nord de la L + pont sobre un canal de lava/aigua
+    // Braç horitzontal Nord de la L + ponts sobre un canal de lava/aigua Nord-Sud
     carveRect(3, 18, 17, cols - 15, CELL.STONE_FLOOR);
     fillRect(3, 22, 17, 25, moatCell, moatCell);
-    carveRect(6, 22, 8, 25, CELL.BRIDGE);
-    carveRect(13, 22, 14, 25, CELL.BRIDGE);
-    bridges.push({ r: 7, c: 23, dir: 'H', sector: 1 });
+    placeBridgeOverMoat(6, 22, 8, 25, 'H', 1);
+    placeBridgeOverMoat(13, 22, 14, 25, 'H', 1);
     addSectorDoor(7, 27, 1, false);
     hRails.push({ sector: 1, r: 11, c0: 12, c1: 21 });
 
@@ -524,8 +557,11 @@ export function generateLevel(depth, seed) {
     spawnC = mid; spawnR = rows - 5; coreC = cols - 8; coreR = 7;
     carveRect(18, mid - 5, rows - 3, mid + 5, CELL.STONE_FLOOR);
     carveRect(3, 3, 17, cols - 4, CELL.CASTLE_FLOOR);
+    // Fossat horitzontal d'Oest a Est i pont vertical real per creuar-lo de Sud a Nord
     fillRect(15, 4, 17, mid - 6, moatCell, moatCell);
     fillRect(15, mid + 6, 17, cols - 5, moatCell, moatCell);
+    placeBridgeOverMoat(15, 10, 17, 12, 'V', 1);
+    placeBridgeOverMoat(15, cols - 13, 17, cols - 11, 'V', 1);
     addSectorDoor(18, mid - 1, 0, true);
     const rT1 = addRoom(4, 4, 11, 12, 1, 'LIBRARY'); punchRoomDoor(rT1, 'E');
     const rT2 = addRoom(24, mid - 4, 30, mid + 4, 0, 'GARDEN'); punchRoomDoor(rT2, 'N');
@@ -541,8 +577,7 @@ export function generateLevel(depth, seed) {
       }
     }
     fillRect(midR - 1, 8, midR + 1, cols - 9, moatCell, moatCell);
-    carveRect(midR - 2, midC - 2, midR + 2, midC + 2, CELL.BRIDGE);
-    bridges.push({ r: midR, c: midC, dir: 'H', sector: 1 });
+    placeBridgeOverMoat(midR - 1, midC - 1, midR + 1, midC + 1, 'V', 1);
     addSectorDoor(midR + 5, midC - 1, 0, true);
     const rD1 = addRoom(midR - 8, midC - 9, midR - 3, midC - 3, 1); punchRoomDoor(rD1, 'E');
   } else if (archType === 'TRIDENT_KEEP') {
@@ -554,8 +589,8 @@ export function generateLevel(depth, seed) {
     carveRect(12, 30, rows - 10, 36, CELL.STONE_FLOOR);
     fillRect(14, 11, rows - 12, 16, moatCell, moatCell);
     fillRect(14, 24, rows - 12, 29, moatCell, moatCell);
-    carveRect(24, 10, 26, 30, CELL.BRIDGE);
-    bridges.push({ r: 25, c: 20, dir: 'H', sector: 1 });
+    placeBridgeOverMoat(24, 11, 26, 16, 'H', 1);
+    placeBridgeOverMoat(24, 24, 26, 29, 'H', 1);
     carveRect(2, 4, 12, cols - 5, CELL.CASTLE_FLOOR);
     addSectorDoor(12, 19, 1, true);
     const rTr1 = addRoom(4, 5, 9, 12, 1, 'ARMORY'); punchRoomDoor(rTr1, 'E');
@@ -631,13 +666,12 @@ export function generateLevel(depth, seed) {
     addSectorDoor(26, midC - 1, 0, true);
     addSectorDoor(12, midC - 1, 1, true);
   } else if (archType === 'INVERTED_U') {
-    // U invertida: inici Nord-Oest -> baixada al Sud -> pont Sud -> pujada al Nord-Est
+    // U invertida: inici Nord-Oest -> baixada al Sud -> pont Sud sobre el canal -> pujada al Nord-Est
     spawnC = 7; spawnR = 6; coreC = cols - 9; coreR = 6;
-    fillRect(2, 16, rows - 12, 23, moatCell, moatCell);
+    fillRect(2, 16, rows - 3, 23, moatCell, moatCell);
     carveRect(3, 3, rows - 4, 15, CELL.STONE_FLOOR);
-    carveRect(rows - 11, 15, rows - 3, 24, CELL.BRIDGE);
     carveRect(3, 24, rows - 4, cols - 4, CELL.CASTLE_FLOOR);
-    bridges.push({ r: rows - 7, c: 19, dir: 'H', sector: 1 });
+    placeBridgeOverMoat(rows - 9, 16, rows - 6, 23, 'H', 1);
     addSectorDoor(rows - 7, 24, 0, false);
     const rIU = addRoom(16, 27, 23, 35, 1, 'OFFICE'); punchRoomDoor(rIU, 'W');
   } else if (archType === 'STAIRCASE_FORT') {
@@ -661,6 +695,77 @@ export function generateLevel(depth, seed) {
     carveRect(midR - 10, midC - 1, midR + 10, midC + 1, CELL.BRIDGE);
     bridges.push({ r: midR, c: midC - 8, dir: 'H', sector: 1 }, { r: midR - 8, c: midC, dir: 'V', sector: 1 });
     addSectorDoor(midR + 9, midC - 1, 0, true);
+  }
+
+  // ==================== SUBDIVISIÓ AUTOMÀTICA EN PASSADISSOS I HABITACIONS COMPACTES ====================
+  // Evita sales gegants buides: converteix grans espais oberts en habitacions 4x4..5x5 amb passadissos de 2 cel·les
+  const protectedCell = (r, c) => {
+    if (r <= 1 || r >= rows - 2 || c <= 1 || c >= cols - 2) return true;
+    if (keepClear[r][c]) return true;
+    if (Math.abs(r - spawnR) <= 4 && Math.abs(c - spawnC) <= 4) return true;
+    if (Math.abs(r - coreR) <= 5 && Math.abs(c - coreC) <= 5) return true;
+    const cell = grid[r][c];
+    if (
+      cell !== CELL.STONE_FLOOR &&
+      cell !== CELL.CASTLE_FLOOR
+    ) {
+      return true;
+    }
+    for (const rm of rooms) {
+      if (r >= rm.r0 - 2 && r <= rm.r1 + 2 && c >= rm.c0 - 2 && c <= rm.c1 + 2) return true;
+    }
+    return false;
+  };
+
+  // Graella modular de blocs de 8x8 (passadís de 2 + mur de 1 + habitació de 4x4 + mur de 1)
+  for (let br = 3; br <= rows - 9; br += 7) {
+    for (let bc = 3; bc <= cols - 9; bc += 7) {
+      const r0 = br + 1;
+      const c0 = bc + 1;
+      const r1 = br + 4;
+      const c1 = bc + 4;
+      let canFit = true;
+      for (let r = br - 1; r <= r1 + 2 && canFit; r++) {
+        for (let c = bc - 1; c <= c1 + 2 && canFit; c++) {
+          if (protectedCell(r, c)) canFit = false;
+        }
+      }
+      if (!canFit) continue;
+
+      const sector = Math.hypot(c0 - coreC, r0 - coreR) < Math.hypot(c0 - spawnC, r0 - spawnR) ? 1 : 0;
+      const rm = addRoom(r0, c0, r1, c1, sector);
+      if (!rm) continue;
+
+      // Obrir 2 portes en parets oposades o perpendiculars per garantir flux real de passadissos
+      const sides = ['N', 'S', 'W', 'E'];
+      const firstSide = sides[ri(0, 3)];
+      const secondSide = firstSide === 'N' ? 'S' : firstSide === 'S' ? 'N' : firstSide === 'W' ? 'E' : 'W';
+      punchRoomDoor(rm, firstSide, false);
+      if (chance(0.85)) punchRoomDoor(rm, secondSide, chance(0.18));
+    }
+  }
+
+  // ==================== VALIDADOR DE PONTS SOBRE AIGUA/LAVA ====================
+  // Qualsevol cel·la BRIDGE que no tingui aigua/lava als costats perpendiculars passa a ser terra normal
+  for (let r = 1; r < rows - 1; r++) {
+    for (let c = 1; c < cols - 1; c++) {
+      if (grid[r][c] !== CELL.BRIDGE) continue;
+      const hasVerticalMoat =
+        grid[r - 1][c] === moatCell || grid[r + 1][c] === moatCell ||
+        (r > 2 && grid[r - 2][c] === moatCell) || (r < rows - 3 && grid[r + 2][c] === moatCell);
+      const hasHorizontalMoat =
+        grid[r][c - 1] === moatCell || grid[r][c + 1] === moatCell ||
+        (c > 2 && grid[r][c - 2] === moatCell) || (c < cols - 3 && grid[r][c + 2] === moatCell);
+      if (!hasVerticalMoat && !hasHorizontalMoat) {
+        setCell(r, c, CELL.STONE_FLOOR, CELL.STONE_FLOOR);
+      }
+    }
+  }
+  for (let i = bridges.length - 1; i >= 0; i--) {
+    const br = bridges[i];
+    if (grid[br.r]?.[br.c] !== CELL.BRIDGE) {
+      bridges.splice(i, 1);
+    }
   }
 
   // ==================== PROTECCIÓ DEL NUCLI DE L'ÀGUILA ====================
@@ -858,6 +963,11 @@ export function generateLevel(depth, seed) {
         addProp('AMMO_PALLET', rm.c1, rm.r0, rm.sector);
         addProp('TORCH', rm.c0, rm.r1, rm.sector);
         break;
+    }
+
+    // Marcar habitació amb enemic assignat si està fora de la zona segura d'inici
+    if (Math.hypot(midC - spawnC, midR - spawnR) >= 8) {
+      rm.spawnSpot = { r: midR, c: midC };
     }
   }
 
@@ -1068,6 +1178,28 @@ export function generateLevel(depth, seed) {
       isBoss: true,
       bossVariant,
     });
+  }
+
+  // 2.5) Cada habitació temàtica accessible té almenys 1 enemic coherent amb la sala!
+  const roomEnemyByTheme = {
+    OFFICE: [ENEMY_KIND.OFFICER, ENEMY_KIND.PATROL, ENEMY_KIND.RIFLE],
+    LIBRARY: [ENEMY_KIND.PATROL, ENEMY_KIND.SNIPER, ENEMY_KIND.RIFLE],
+    BARRACKS: [ENEMY_KIND.HEAVY, ENEMY_KIND.SHOTGUN, ENEMY_KIND.ARMORED_DOG],
+    RADIO_LAB: [ENEMY_KIND.SCIENTIST, ENEMY_KIND.TESLA_DRONE, ENEMY_KIND.SCOUT],
+    GARDEN: [ENEMY_KIND.DOG, ENEMY_KIND.CYBER_DOG, ENEMY_KIND.SNIPER],
+    MESS_HALL: [ENEMY_KIND.FLAMER, ENEMY_KIND.SMG, ENEMY_KIND.PATROL],
+    ARMORY: [ENEMY_KIND.HEAVY, ENEMY_KIND.ARMORED_DOG, ENEMY_KIND.BAZOOKA],
+  };
+  for (const rm of rooms) {
+    if (!rm.spawnSpot || !reachable[rm.spawnSpot.r]?.[rm.spawnSpot.c]) continue;
+    const candidates = (roomEnemyByTheme[rm.theme] || [ENEMY_KIND.PATROL]).filter(
+      (k) => ENEMY_DEFS[k] && ENEMY_DEFS[k].minDepth <= depth
+    );
+    const kind = candidates.length > 0 ? pick(candidates) : ENEMY_KIND.PATROL;
+    const spot = findSmartSpot(rm.r0, rm.r1, rm.c0, rm.c1, 28);
+    if (spot) {
+      spawnEnemy(kind, rm.sector, { pos: spot.pos, bestAngle: spot.bestAngle });
+    }
   }
 
   // 3) Enemics mòbils diversos repartits només per zones accessibles i amb línia de visió útil
