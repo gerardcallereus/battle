@@ -22,7 +22,7 @@ import {
   VIEW_W,
   WEAPON_ORDER,
   WEAPONS,
-} from './config.js?v=15';
+} from './config.js?v=16';
 import {
   pickConversationPair,
   pickEnemyIdleLine,

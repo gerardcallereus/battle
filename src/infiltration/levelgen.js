@@ -9,7 +9,7 @@ import {
   MAX_CAMPAIGN_LEVEL,
   PROP_TYPES,
   TILE_SIZE,
-} from './config.js?v=15';
+} from './config.js?v=16';
 import { computeBestOpenDirection, isWalkSegmentClear } from './los.js';
 
 // Generador procedural de Fortaleses Úniques (en U, L, Circular, Illes amb Ponts, Creu i Ziga-zaga)
@@ -165,9 +165,9 @@ export function generateLevel(depth, seed) {
   let coreR = 4;
 
   const addRoom = (r0, c0, r1, c1, sector = 0, forcedTheme = null, isSecret = false) => {
-    // Limitar la mida màxima de les habitacions perquè siguin sales tàctiques compactes (3x3..5x5)
-    const cr1 = Math.min(r1, r0 + 4);
-    const cc1 = Math.min(c1, c0 + 4);
+    // Mides i formes variades (3x3, 5x3, 3x5, 6x4, 4x6, o en L)
+    const cr1 = Math.min(r1, r0 + 5);
+    const cc1 = Math.min(c1, c0 + 5);
     if (cr1 - r0 < 2 || cc1 - c0 < 2) return null;
     const theme = isSecret ? 'ARMORY' : forcedTheme || pick(ROOM_THEMES);
     const floorType =
@@ -177,7 +177,17 @@ export function generateLevel(depth, seed) {
     // Perímetre de mur amb obertures garantides cap als passadissos
     fillRect(r0 - 1, c0 - 1, cr1 + 1, cc1 + 1, CELL.STEEL, CELL.STONE_FLOOR);
     carveRect(r0, c0, cr1, cc1, floorType);
-    const rm = { sector, theme, r0, c0, r1: cr1, c1: cc1, secret: isSecret };
+    // Forma en L ocasional en sales >= 4x4 retallant una cantonada interior
+    let shape = 'RECT';
+    if (!isSecret && cr1 - r0 >= 3 && cc1 - c0 >= 3 && chance(0.38)) {
+      shape = 'L_SHAPE';
+      const corner = ri(0, 3);
+      if (corner === 0) fillRect(r0, c0, r0 + 1, c0 + 1, CELL.STEEL, floorType);
+      else if (corner === 1) fillRect(r0, cc1 - 1, r0 + 1, cc1, CELL.STEEL, floorType);
+      else if (corner === 2) fillRect(cr1 - 1, c0, cr1, c0 + 1, CELL.STEEL, floorType);
+      else fillRect(cr1 - 1, cc1 - 1, cr1, cc1, CELL.STEEL, floorType);
+    }
+    const rm = { sector, theme, shape, r0, c0, r1: cr1, c1: cc1, secret: isSecret };
     rooms.push(rm);
     return rm;
   };
@@ -343,11 +353,21 @@ export function generateLevel(depth, seed) {
     hRails.push({ sector: 1, r: sec0Row - 6, c0: 7, c1: cols - 8 });
   }
 
-  // Interseccions per a càmeres de vigilància estratègiques
+  // Interseccions addicionals per a càmeres de vigilància estratègiques en passadissos
   intersections.push({ sector: 0, c: gate0C, r: sec0Row + 3 });
+  intersections.push({ sector: 0, c: Math.max(4, Math.min(cols - 5, spawnC + (chance(0.5) ? -6 : 6))), r: rows - 10 });
   intersections.push({ sector: 1, c: gate0C, r: sec0Row - 3 });
+  intersections.push({ sector: 1, c: midC, r: 22 });
   intersections.push({ sector: 1, c: gate1C, r: sec1Row + 3 });
   intersections.push({ sector: 2, c: gate1C, r: sec1Row - 3 });
+  intersections.push({ sector: 2, c: coreC, r: 10 });
+
+  // Tercera porta de seguretat tàctica a l'avantcambra del Sanctum (fila 10)
+  const sanctumGateRow = 10;
+  if (!bp.moat || (bp.moat !== 'HIGH_1' && bp.moat !== 'HIGH_2')) {
+    fillRect(sanctumGateRow, Math.max(2, coreC - 5), sanctumGateRow, Math.min(cols - 3, coreC + 6), CELL.STEEL, CELL.CASTLE_FLOOR);
+    addSectorDoor(sanctumGateRow, coreC, 2, true);
+  }
 
   // Fossats horitzontals d'aigua/lava amb ponts verticals estrets (Sud -> Nord)
   const addMoatBand = (mr0, mr1, bridgeCols, sector) => {
@@ -371,8 +391,7 @@ export function generateLevel(depth, seed) {
   carveRect(3, Math.max(2, coreC - 4), 10, Math.min(cols - 3, coreC + 5), CELL.CASTLE_FLOOR);
   carveRect(3, coreC - 2, 9, coreC + 3, CELL.RED_CARPET);
 
-  // ==================== SUBDIVISIÓ EN HABITACIONS PETITES I PASSADISSOS TÀCTICS ====================
-  // Blocs compactes per sector (passadís + mur + habitació 3x3..4x4 + mur)
+  // ==================== SUBDIVISIÓ EN HABITACIONS DE DIFERENTS MIDES/FORMES I MÉS PASSADISSOS ====================
   const protectedCell = (r, c) => {
     if (r <= 1 || r >= rows - 2 || c <= 1 || c >= cols - 2) return true;
     if (keepClear[r][c]) return true;
@@ -387,20 +406,29 @@ export function generateLevel(depth, seed) {
     return false;
   };
 
-  const stepR = bp.spine === 'CATACOMB_MAZE' ? 5 : 6;
-  const stepC = bp.spine === 'CATACOMB_MAZE' ? 5 : 6;
+  // Xarxa de passadissos transversals addicionals en cada sector perquè hi hagi més rutes i flanqueigs
+  for (const cr of [rows - 11, 28, 21, 7]) {
+    if (grid[cr]?.[4] === CELL.STONE_FLOOR || grid[cr]?.[4] === CELL.CASTLE_FLOOR) {
+      carveRect(cr, 3, cr + 1, cols - 4, grid[cr][4]);
+    }
+  }
+
+  // Plantilles de sales de mides i proporcions variades (petites 3x3, allargades 5x3 / 3x5, grans 5x4 / 4x5)
+  const roomDims = [[3, 3], [5, 3], [3, 5], [4, 4], [5, 4], [4, 5], [3, 4], [4, 3]];
   const secBands = [
     [2, sec1Row - 2, 2],
     [sec1Row + 2, sec0Row - 2, 1],
     [sec0Row + 2, rows - 3, 0],
   ];
   for (const [sr0, sr1, sector] of secBands) {
-    for (let br = sr0; br <= sr1 - 4; br += stepR) {
-      for (let bc = 3; bc <= cols - 7; bc += stepC) {
+    for (let br = sr0; br <= sr1 - 3; br += 4) {
+      for (let bc = 3; bc <= cols - 6; bc += 4) {
+        if (chance(0.22)) continue; // Deixar espais per a passadissos més amplis i variats
+        const [w, h] = pick(roomDims);
         const r0 = br + 1;
         const c0 = bc + 1;
-        const r1 = Math.min(sr1 - 1, br + (chance(0.45) ? 4 : 3));
-        const c1 = Math.min(cols - 4, bc + (chance(0.45) ? 4 : 3));
+        const r1 = Math.min(sr1 - 1, r0 + h - 1);
+        const c1 = Math.min(cols - 4, c0 + w - 1);
         if (r1 - r0 < 2 || c1 - c0 < 2) continue;
         let canFit = true;
         for (let r = r0 - 1; r <= r1 + 1 && canFit; r++) {
@@ -417,7 +445,7 @@ export function generateLevel(depth, seed) {
         const firstSide = sides[ri(0, 3)];
         const secondSide = firstSide === 'N' ? 'S' : firstSide === 'S' ? 'N' : firstSide === 'W' ? 'E' : 'W';
         punchRoomDoor(rm, firstSide, false);
-        if (chance(0.75)) punchRoomDoor(rm, secondSide, chance(0.22));
+        if (chance(0.8)) punchRoomDoor(rm, secondSide, chance(0.25));
       }
     }
   }
@@ -798,8 +826,73 @@ export function generateLevel(depth, seed) {
 
   for (const it of intersections) {
     if (isFreeReachable(it.r, it.c)) {
-      const camKind = chance(0.5) ? ENEMY_KIND.CAM_360 : ENEMY_KIND.CAM_ROT360;
+      const camPool = [ENEMY_KIND.CAMERA, ENEMY_KIND.CAM_360, ENEMY_KIND.CAM_ROT360];
+      const camKind = pick(camPool);
       spawnEnemy(camKind, it.sector, { pos: tc(it.c, it.r), rotSpeed: (chance(0.5) ? 1 : -1) * 0.024 });
+    }
+  }
+
+  // Càmeres de cono addicionals vigilant passadissos prop de portes d'habitacions
+  let extraCams = 0;
+  for (const rm of rooms) {
+    if (extraCams >= 4 + Math.min(4, Math.floor(depth / 3))) break;
+    if (!reachable[rm.r0]?.[rm.c0] || Math.hypot(rm.c0 - spawnC, rm.r0 - spawnR) < 9) continue;
+    if (chance(0.45) && spawnEnemy(ENEMY_KIND.CAMERA, rm.sector, { rMin: rm.r0 - 2, rMax: rm.r1 + 2, cMin: rm.c0 - 2, cMax: rm.c1 + 2 })) {
+      extraCams++;
+    }
+  }
+
+  // Barreres làser tàctiques en passadissos clau amb interruptor de desactivació accessible
+  const laserCandidates = [
+    { r: sec0Row - 4, c: gate0C },
+    { r: sec1Row + 4, c: gate1C },
+    { r: sec1Row - 3, c: coreC },
+    { r: 22, c: midC },
+  ];
+  let laserCount = 0;
+  const maxLasers = 2 + Math.min(2, Math.floor(depth / 5));
+  for (const lc of laserCandidates) {
+    if (laserCount >= maxLasers) break;
+    if (!isFreeReachable(lc.r, lc.c) || !isFreeReachable(lc.r, lc.c + 2)) continue;
+    const p1 = tc(lc.c, lc.r);
+    const p2 = tc(lc.c + 2, lc.r);
+    const laserSector = 10 + laserCount;
+    enemies.push({
+      id: `camp_laser_${laserCount}`,
+      kind: ENEMY_KIND.LASER,
+      sector: laserSector,
+      x: p1.x,
+      y: p1.y,
+      x2: p2.x,
+      y2: p2.y,
+      fov: 0,
+      viewRange: 0,
+    });
+    // Col·locar interruptor abans del làser (al Sud) perquè es pugui desactivar sigil·losament
+    let swPlaced = false;
+    for (const [oy, ox] of [[3, -2], [3, 3], [4, 0], [2, -3], [2, 4]]) {
+      const sr = lc.r + oy;
+      const sc = lc.c + ox;
+      if (isFreeReachable(sr, sc) && !isTaken(sr, sc)) {
+        reserve(sr, sc);
+        const sp = tc(sc, sr);
+        switches.push({
+          id: `camp_lsw_${laserCount}`,
+          sector: laserSector,
+          x: sp.x,
+          y: sp.y,
+          used: false,
+          isLaserSwitch: true,
+          targetSector: laserSector,
+        });
+        swPlaced = true;
+        break;
+      }
+    }
+    if (!swPlaced) {
+      enemies.pop();
+    } else {
+      laserCount++;
     }
   }
 
