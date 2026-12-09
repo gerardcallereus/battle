@@ -7,7 +7,7 @@ import {
   LOOT_TYPES,
   PROP_TYPES,
   TILE_SIZE,
-} from './config.js?v=9';
+} from './config.js?v=10';
 import { computeBestOpenDirection, isWalkSegmentClear } from './los.js';
 
 // Generador procedural de Castillos Laberínticos con IA de posicionamiento inteligente y pocos armarios
@@ -391,7 +391,7 @@ export function generateLevel(depth, seed) {
       x: p.x,
       y: p.y,
       used: false,
-      hp: type === 'STATUE' ? 120 : type === 'PLANT' ? 25 : 60,
+      hp: PROP_TYPES[type]?.hp ?? 55,
     });
     return true;
   };
@@ -432,7 +432,9 @@ export function generateLevel(depth, seed) {
     switch (rm.theme) {
       case 'OFFICE':
         addProp('DESK', midC, midR, rm.sector);
-        addProp('PLANT', rm.c1, rm.r0, rm.sector);
+        addProp('ARCHIVE', rm.c0, rm.r1, rm.sector);
+        addProp('CLOCK', rm.c1, rm.r0, rm.sector);
+        if (chance(0.5)) addProp('PLANT', rm.c0, rm.r0, rm.sector);
         if (chance(0.22)) addProp('WARDROBE', rm.c0, rm.r0, rm.sector);
         if (chance(0.55)) addLoot(rm.c1, rm.r1);
         break;
@@ -445,7 +447,8 @@ export function generateLevel(depth, seed) {
           }
         }
         addProp('DESK', rm.c0, rm.r1, rm.sector);
-        addProp('PLANT', rm.c1, rm.r0, rm.sector);
+        addProp('CLOCK', rm.c1, rm.r0, rm.sector);
+        addProp('TORCH', rm.c0, rm.r0, rm.sector);
         if (chance(0.5)) addLoot(rm.c1, rm.r1, 'CHEST_SKILL');
         break;
 
@@ -453,22 +456,24 @@ export function generateLevel(depth, seed) {
         addProp('BUNK', rm.c0, rm.r0, rm.sector);
         if (rm.c0 + 2 <= rm.c1) addProp('BUNK', rm.c0 + 2, rm.r0, rm.sector);
         if (chance(0.35)) addProp('WARDROBE', rm.c1, rm.r0, rm.sector);
+        addProp('MED_CABINET', rm.c1, rm.r1, rm.sector);
         addProp('TABLE', midC, rm.r1, rm.sector);
         if (chance(0.6)) addLoot(rm.c0, rm.r1);
         break;
 
       case 'RADIO_LAB':
         addProp('RADIO', midC, midR, rm.sector);
+        addProp('COMPUTER', rm.c1, rm.r1, rm.sector);
         addProp('BREAKER', rm.c0, rm.r0, rm.sector);
         addProp('DESK', rm.c1, rm.r0, rm.sector);
-        if (chance(0.65)) addLoot(rm.c1, rm.r1);
+        if (chance(0.65)) addLoot(rm.c0, rm.r1);
         break;
 
       case 'GARDEN':
         addProp('STATUE', midC, midR, rm.sector);
         addProp('PLANT', rm.c0, rm.r0, rm.sector);
         addProp('PLANT', rm.c1, rm.r0, rm.sector);
-        addProp('PLANT', rm.c0, rm.r1, rm.sector);
+        addProp('TORCH', rm.c0, rm.r1, rm.sector);
         if (isFreeFloor(midR, Math.max(rm.c0, midC - 1)) && !keepClear[midR][Math.max(rm.c0, midC - 1)]) {
           setCell(midR, Math.max(rm.c0, midC - 1), CELL.BUSH, CELL.GRASS);
         }
@@ -478,19 +483,19 @@ export function generateLevel(depth, seed) {
       case 'MESS_HALL':
         addProp('TABLE', midC, midR, rm.sector);
         if (midC + 1 <= rm.c1) addProp('TABLE', midC + 1, midR, rm.sector);
-        if (isFreeFloor(rm.r0, rm.c0) && !keepClear[rm.r0][rm.c0]) {
-          setCell(rm.r0, rm.c0, CELL.BARREL, CELL.CASTLE_FLOOR);
-          reserve(rm.r0, rm.c0);
-        }
-        if (isFreeFloor(rm.r0, rm.c1) && !keepClear[rm.r0][rm.c1]) {
-          setCell(rm.r0, rm.c1, CELL.CRATE, CELL.CASTLE_FLOOR);
-          reserve(rm.r0, rm.c1);
+        addProp('OIL_DRUM', rm.c0, rm.r0, rm.sector);
+        addProp('TORCH', rm.c1, rm.r0, rm.sector);
+        if (isFreeFloor(rm.r0, rm.c1 - 1) && !keepClear[rm.r0][rm.c1 - 1]) {
+          setCell(rm.r0, rm.c1 - 1, CELL.CRATE, CELL.CASTLE_FLOOR);
+          reserve(rm.r0, rm.c1 - 1);
         }
         if (chance(0.5)) addLoot(rm.c0, rm.r1, 'CHEST_MEDPEN');
         break;
 
       case 'ARMORY':
         addLoot(midC, midR);
+        addProp('ARMOR_RACK', rm.c0, rm.r0, rm.sector);
+        addProp('AMMO_PALLET', rm.c1, rm.r0, rm.sector);
         if (isFreeFloor(rm.r1, rm.c1) && !keepClear[rm.r1][rm.c1]) {
           setCell(rm.r1, rm.c1, CELL.BARREL, CELL.CASTLE_FLOOR);
           reserve(rm.r1, rm.c1);
@@ -836,17 +841,19 @@ export function generateLevel(depth, seed) {
     gasClouds: [],
     mortarStrikes: [],
     bloodStains: [],
+    floorTraps: [],
+    wallTraps: [],
     pickups: [],
   };
 }
 
-// ==================== ARENA CUADRADA 4 ESQUINAS: CARRERA AL ÁGUILA (1v1 / 2v2 HORDAS) ====================
+// ==================== ARENA LABERÍNTICA 54x54: LAVA, PUENTES, LÁSERES Y TRAMPAS (1v1 / 2v2) ====================
 export function generateRaceArena(seed, teamMode = '1v1') {
   const rng = mulberry32((seed ^ 0x9e3779b9) >>> 0);
   const ri = (a, b) => a + Math.floor(rng() * (b - a + 1));
   const biome = BIOMES[seed % BIOMES.length];
 
-  const SIZE = 42;
+  const SIZE = 54;
   const cols = SIZE;
   const rows = SIZE;
   const grid = Array.from({ length: rows }, () => new Uint8Array(cols));
@@ -862,6 +869,7 @@ export function generateRaceArena(seed, teamMode = '1v1') {
       cell === CELL.CRATE ? 35 :
       cell === CELL.BRICK ? 95 :
       cell === CELL.LOW_COVER ? 110 :
+      cell === CELL.BOOKSHELF ? 55 :
       cell === CELL.BARREL ? 18 : 0;
   };
   const carveRect = (r0, c0, r1, c1, floor = CELL.STONE_FLOOR) => {
@@ -877,86 +885,195 @@ export function generateRaceArena(seed, teamMode = '1v1') {
   }
   carveRect(1, 1, rows - 2, cols - 2, CELL.GRASS);
 
-  // Pasillos cardinales y anillo exterior simétricos para carrera equilibrada
-  carveRect(3, 3, 6, cols - 4, CELL.STONE_FLOOR);
-  carveRect(rows - 7, 3, rows - 4, cols - 4, CELL.STONE_FLOOR);
-  carveRect(3, 3, rows - 4, 6, CELL.STONE_FLOOR);
-  carveRect(3, cols - 7, rows - 4, cols - 4, CELL.STONE_FLOOR);
+  // Pasillos exteriores e intermedios laberínticos
+  carveRect(2, 2, 5, cols - 3, CELL.STONE_FLOOR);
+  carveRect(rows - 6, 2, rows - 3, cols - 3, CELL.STONE_FLOOR);
+  carveRect(2, 2, rows - 3, 5, CELL.STONE_FLOOR);
+  carveRect(2, cols - 6, rows - 3, cols - 3, CELL.STONE_FLOOR);
 
-  // Avenidas centrales N-S y E-O hacia el Águila (20,20)
-  carveRect(2, 19, rows - 3, 22, CELL.STONE_FLOOR);
-  carveRect(19, 2, 22, cols - 3, CELL.STONE_FLOOR);
+  // Anillo intermedio
+  carveRect(12, 12, 14, cols - 13, CELL.STONE_FLOOR);
+  carveRect(rows - 15, 12, rows - 13, cols - 13, CELL.STONE_FLOOR);
+  carveRect(12, 12, rows - 13, 14, CELL.STONE_FLOOR);
+  carveRect(12, cols - 15, rows - 13, cols - 13, CELL.STONE_FLOOR);
 
-  // Cuatro bastiones intermedios simétricos con coberturas destructibles y salas de botín
-  const quadAnchors = [
-    [9, 9], [9, 25], [25, 9], [25, 25],
+  // Avenidas cardinales hacia el centro (26..27)
+  carveRect(2, 25, rows - 3, 28, CELL.STONE_FLOOR);
+  carveRect(25, 2, 28, cols - 3, CELL.STONE_FLOOR);
+
+  // 4 cuadrantes laberínticos con muros, salas y atajos destructibles
+  const quadStarts = [
+    [6, 6], [6, 30], [30, 6], [30, 30],
   ];
-  for (const [qr, qc] of quadAnchors) {
-    carveRect(qr, qc, qr + 7, qc + 7, CELL.CASTLE_FLOOR);
-    for (let r = qr; r <= qr + 7; r++) {
-      for (let c = qc; c <= qc + 7; c++) {
-        if (r === qr || r === qr + 7 || c === qc || c === qc + 7) {
-          if (Math.abs(r - (qr + 3)) <= 1 || Math.abs(c - (qc + 3)) <= 1) continue;
-          setCell(r, c, (r + c) % 3 === 0 ? CELL.BRICK : CELL.STEEL, CELL.CASTLE_FLOOR);
-        }
+  for (const [qr, qc] of quadStarts) {
+    carveRect(qr, qc, qr + 16, qc + 16, CELL.CASTLE_FLOOR);
+    // Muros internos laberínticos simétricos
+    for (let i = 2; i <= 14; i += 4) {
+      for (let j = 1; j <= 15; j++) {
+        if (j === 4 || j === 8 || j === 12) continue;
+        setCell(qr + i, qc + j, (i + j) % 3 === 0 ? CELL.BRICK : CELL.STEEL, CELL.CASTLE_FLOOR);
       }
     }
-    setCell(qr + 2, qc + 2, CELL.BARREL, CELL.CASTLE_FLOOR);
-    setCell(qr + 5, qc + 5, CELL.LOW_COVER, CELL.CASTLE_FLOOR);
+    for (let j = 4; j <= 12; j += 4) {
+      for (let i = 1; i <= 15; i++) {
+        if (i === 3 || i === 7 || i === 11 || i === 15) continue;
+        setCell(qr + i, qc + j, (i + j) % 2 === 0 ? CELL.BRICK : CELL.STEEL, CELL.CASTLE_FLOOR);
+      }
+    }
+    // Coberturas destructibles y barriles explosivos
+    setCell(qr + 3, qc + 3, CELL.BARREL, CELL.CASTLE_FLOOR);
+    setCell(qr + 13, qc + 13, CELL.LOW_COVER, CELL.CASTLE_FLOOR);
+    setCell(qr + 3, qc + 13, CELL.CRATE, CELL.CASTLE_FLOOR);
+    setCell(qr + 13, qc + 3, CELL.BOOKSHELF, CELL.CASTLE_FLOOR);
   }
 
-  // Sanctum central cuadrado con el Águila compartida (20..21, 20..21)
-  const coreC = 20;
-  const coreR = 20;
-  carveRect(15, 15, 26, 26, CELL.CASTLE_FLOOR);
-  carveRect(18, 18, 23, 23, CELL.RED_CARPET);
-  for (let r = 17; r <= 24; r++) {
-    for (let c = 17; c <= 24; c++) {
-      if (r === 17 || r === 24 || c === 17 || c === 24) {
+  // ==================== FOSO DE LAVA Y PUENTES HACIA EL SANCTUM CENTRAL ====================
+  const lavaMin = 19;
+  const lavaMax = 34;
+  for (let r = lavaMin; r <= lavaMax; r++) {
+    for (let c = lavaMin; c <= lavaMax; c++) {
+      if (r <= lavaMin + 1 || r >= lavaMax - 1 || c <= lavaMin + 1 || c >= lavaMax - 1) {
+        setCell(r, c, CELL.LAVA, CELL.LAVA);
+      }
+    }
+  }
+  // 4 puentes cardinales sobre la lava (N, S, O, E)
+  carveRect(lavaMin, 26, lavaMin + 1, 27, CELL.BRIDGE);
+  carveRect(lavaMax - 1, 26, lavaMax, 27, CELL.BRIDGE);
+  carveRect(26, lavaMin, 27, lavaMin + 1, CELL.BRIDGE);
+  carveRect(26, lavaMax - 1, 27, lavaMax, CELL.BRIDGE);
+
+  // 4 puentes diagonales estrechos (bloqueados parcialmente por ladrillo)
+  carveRect(lavaMin, 21, lavaMin + 1, 21, CELL.BRIDGE);
+  carveRect(lavaMax - 1, 32, lavaMax, 32, CELL.BRIDGE);
+  carveRect(21, lavaMax - 1, 21, lavaMax, CELL.BRIDGE);
+  carveRect(32, lavaMin, 32, lavaMin + 1, CELL.BRIDGE);
+
+  // Sanctum central con el Águila compartida (26..27, 26..27)
+  const coreC = 26;
+  const coreR = 26;
+  carveRect(21, 21, 32, 32, CELL.CASTLE_FLOOR);
+  carveRect(24, 24, 29, 29, CELL.RED_CARPET);
+  for (let r = 23; r <= 30; r++) {
+    for (let c = 23; c <= 30; c++) {
+      if (r === 23 || r === 30 || c === 23 || c === 30) {
         setCell(r, c, CELL.BRICK, CELL.RED_CARPET);
       }
     }
-  }
-  // Entradas cardinales al santuario del Águila
-  for (const [r, c] of [[17, 20], [17, 21], [24, 20], [24, 21], [20, 17], [21, 17], [20, 24], [21, 24]]) {
-    setCell(r, c, CELL.BRICK, CELL.RED_CARPET);
   }
   for (const [c, r] of [[coreC, coreR], [coreC + 1, coreR], [coreC, coreR + 1], [coreC + 1, coreR + 1]]) {
     setCell(r, c, CELL.EAGLE_CORE, CELL.RED_CARPET);
   }
 
-  // 4 esquinas de aparición distintas:
-  // Slot 0: SW (4, 37) | Slot 1: NE (37, 4) | Slot 2: NW (4, 4) | Slot 3: SE (37, 37)
+  // 4 esquinas de aparición distintas en el mapa 54x54
   const corners = [
-    { c: 4, r: 37 },
-    { c: 37, r: 4 },
+    { c: 4, r: 49 },
+    { c: 49, r: 4 },
     { c: 4, r: 4 },
-    { c: 37, r: 37 },
+    { c: 49, r: 49 },
   ];
   const spawnPoints = corners.map((pt) => {
     carveRect(pt.r - 2, pt.c - 2, pt.r + 2, pt.c + 2, CELL.CASTLE_FLOOR);
     return tc(pt.c, pt.r);
   });
 
-  // Cofres de armas y habilidades repartidos simétricamente en los 4 cuadrantes
+  // Cofres de armas y habilidades repartidos simétricamente
   const lootContainers = [];
   const weaponPools = ['LOCKER_MP40', 'LOCKER_SHOTGUN', 'LOCKER_FG42', 'LOCKER_PANZER', 'LOCKER_TESLA'];
   const lootCoords = [
-    [7, 34, 'LOCKER_MP40'], [34, 7, 'LOCKER_MP40'], [7, 7, 'LOCKER_SHOTGUN'], [34, 34, 'LOCKER_SHOTGUN'],
-    [12, 12, 'RELIC_ABILITY'], [29, 12, 'RELIC_ABILITY'], [12, 29, 'RELIC_ABILITY'], [29, 29, 'RELIC_ABILITY'],
-    [13, 20, 'CHEST_ORDNANCE'], [28, 20, 'CHEST_ORDNANCE'], [20, 13, 'CHEST_ORDNANCE'], [20, 28, 'CHEST_ORDNANCE'],
-    [5, 20, weaponPools[ri(0, weaponPools.length - 1)]],
-    [36, 20, weaponPools[ri(0, weaponPools.length - 1)]],
+    [7, 46, 'LOCKER_MP40'], [46, 7, 'LOCKER_MP40'], [7, 7, 'LOCKER_SHOTGUN'], [46, 46, 'LOCKER_SHOTGUN'],
+    [13, 13, 'CHEST_SKILL'], [40, 13, 'CHEST_SKILL'], [13, 40, 'CHEST_SKILL'], [40, 40, 'CHEST_SKILL'],
+    [16, 26, 'CHEST_ORDNANCE'], [37, 26, 'CHEST_ORDNANCE'], [26, 16, 'CHEST_ORDNANCE'], [26, 37, 'CHEST_ORDNANCE'],
+    [5, 26, weaponPools[ri(0, weaponPools.length - 1)]],
+    [48, 26, weaponPools[ri(0, weaponPools.length - 1)]],
   ];
   lootCoords.forEach(([c, r, typeKey], i) => {
     const p = tc(c, r);
     lootContainers.push({ id: i + 1, x: p.x, y: p.y, typeKey, opened: false });
   });
 
-  // Defensas iniciales del santuario central + puntos de aparición de hordas
-  const levelPreview = { cols, rows, grid, smokes: [] };
+  // Objetos rompibles variados por toda la arena
+  const props = [];
+  let propSeq = 1;
+  const addArenaProp = (type, c, r) => {
+    if (!FLOOR_CELLS.has(grid[r]?.[c])) return;
+    const p = tc(c, r);
+    props.push({
+      id: `ap_${propSeq++}`,
+      type,
+      sector: 0,
+      c,
+      r,
+      x: p.x,
+      y: p.y,
+      used: false,
+      hp: PROP_TYPES[type]?.hp ?? 40,
+    });
+  };
+  const arenaPropSpots = [
+    ['OIL_DRUM', 10, 26], ['OIL_DRUM', 43, 26], ['OIL_DRUM', 26, 10], ['OIL_DRUM', 26, 43],
+    ['ARMOR_RACK', 9, 44], ['ARMOR_RACK', 44, 9], ['AMMO_PALLET', 9, 9], ['AMMO_PALLET', 44, 44],
+    ['MED_CABINET', 14, 25], ['MED_CABINET', 39, 28], ['COMPUTER', 25, 14], ['COMPUTER', 28, 39],
+    ['TORCH', 22, 22], ['TORCH', 31, 22], ['TORCH', 22, 31], ['TORCH', 31, 31],
+    ['ARCHIVE', 16, 16], ['CLOCK', 37, 37], ['ARCHIVE', 37, 16], ['CLOCK', 16, 37],
+  ];
+  for (const [type, c, r] of arenaPropSpots) addArenaProp(type, c, r);
+
+  // Láseres desactivables en los 4 puentes cardinales + interruptores cercanos para apagarlos con [E]
   const enemies = [];
-  const turretSpots = [[16, 16, Math.PI * 1.25], [25, 16, Math.PI * 1.75], [16, 25, Math.PI * 0.75], [25, 25, Math.PI * 0.25]];
+  const switches = [];
+  const laserBridges = [
+    { x1: tc(25, 18), x2: tc(28, 18), sw: tc(24, 17), label: 'N' },
+    { x1: tc(25, 35), x2: tc(28, 35), sw: tc(29, 36), label: 'S' },
+    { x1: tc(18, 25), x2: tc(18, 28), sw: tc(17, 29), label: 'O' },
+    { x1: tc(35, 25), x2: tc(35, 28), sw: tc(36, 24), label: 'E' },
+  ];
+  laserBridges.forEach((lb, idx) => {
+    const lid = `race_laser_${idx}`;
+    enemies.push({
+      id: lid,
+      kind: ENEMY_KIND.LASER,
+      sector: idx + 1,
+      x: lb.x1.x,
+      y: lb.x1.y,
+      x2: lb.x2.x,
+      y2: lb.x2.y,
+      fov: 0,
+      viewRange: 0,
+    });
+    switches.push({
+      id: `lsw_${idx}`,
+      sector: idx + 1,
+      x: lb.sw.x,
+      y: lb.sw.y,
+      used: false,
+      isLaserSwitch: true,
+      targetSector: idx + 1,
+    });
+  });
+
+  // Trampas en el suelo (pinchos cíclicos con aviso) y trampas de dardos en paredes
+  const floorTraps = [
+    tc(26, 12), tc(27, 41), tc(12, 27), tc(41, 26),
+    tc(14, 14), tc(39, 14), tc(14, 39), tc(39, 39),
+    tc(22, 26), tc(31, 27), tc(26, 22), tc(27, 31),
+  ].map((pt, i) => ({
+    id: `ft_${i}`,
+    x: pt.x,
+    y: pt.y,
+    timer: (i * 35) % 150,
+    period: 150, // 0..95 inactiva, 95..120 aviso amarillo, 120..150 pinchos activos!
+  }));
+
+  const wallTraps = [
+    { ...tc(24, 15), angle: 0, timer: 20, period: 135 },
+    { ...tc(29, 38), angle: Math.PI, timer: 55, period: 135 },
+    { ...tc(15, 29), angle: -Math.PI / 2, timer: 90, period: 135 },
+    { ...tc(38, 24), angle: Math.PI / 2, timer: 10, period: 135 },
+  ];
+
+  // Pocas defensas enemigas (2 torretas + 4 guardias iniciales) para priorizar el 1v1 / 2v2!
+  const turretSpots = [[22, 22, Math.PI * 1.25], [31, 31, Math.PI * 0.25]];
   for (const [c, r, ang] of turretSpots) {
     const p = tc(c, r);
     enemies.push({
@@ -964,27 +1081,25 @@ export function generateRaceArena(seed, teamMode = '1v1') {
       sector: 0,
       x: p.x, y: p.y,
       baseAngle: ang,
-      sweepArc: 0.9,
+      sweepArc: 0.95,
       sweepSpeed: 0.022,
     });
   }
 
   const hordeSpawners = [
-    tc(20, 2), tc(21, 2), tc(20, 39), tc(21, 39),
-    tc(2, 20), tc(2, 21), tc(39, 20), tc(39, 21),
-    tc(12, 2), tc(29, 2), tc(12, 39), tc(29, 39),
+    tc(26, 3), tc(27, 50), tc(3, 26), tc(50, 27),
+    tc(13, 3), tc(40, 50), tc(3, 40), tc(50, 13),
   ];
 
-  // Oleada inicial en los pasillos centrales
-  const initKinds = [ENEMY_KIND.PATROL, ENEMY_KIND.DOG, ENEMY_KIND.ELITE, ENEMY_KIND.MEDIC];
-  for (let i = 0; i < 8; i++) {
+  const initKinds = [ENEMY_KIND.PATROL, ENEMY_KIND.DOG, ENEMY_KIND.ELITE, ENEMY_KIND.ASSASSIN];
+  for (let i = 0; i < 4; i++) {
     const sp = hordeSpawners[i % hordeSpawners.length];
     enemies.push({
-      kind: initKinds[i % initKinds.length],
+      kind: initKinds[i],
       sector: 0,
       x: sp.x, y: sp.y,
-      baseAngle: Math.atan2(21 * TILE_SIZE - sp.y, 21 * TILE_SIZE - sp.x),
-      waypoints: [sp, tc(20, 20)],
+      baseAngle: Math.atan2(26 * TILE_SIZE - sp.y, 26 * TILE_SIZE - sp.x),
+      waypoints: [sp, tc(26, 26)],
     });
   }
 
@@ -998,7 +1113,7 @@ export function generateRaceArena(seed, teamMode = '1v1') {
   };
 
   return {
-    name: `Arena Cuadrada (${teamMode.toUpperCase()}) — ¡Carrera al Águila!`,
+    name: `Laberinto Volcánico 54×54 (${teamMode.toUpperCase()}) — ¡Carrera al Águila!`,
     isRaceArena: true,
     teamMode,
     biome,
@@ -1016,11 +1131,11 @@ export function generateRaceArena(seed, teamMode = '1v1') {
     spawnPoints,
     hordeSpawners,
     lootContainers,
-    props: [],
+    props,
     enemies,
     eagleCore,
     doors: [],
-    switches: [],
+    switches,
     rooms: [],
     numSectors: 1,
     mapRevealed: true,
@@ -1028,6 +1143,8 @@ export function generateRaceArena(seed, teamMode = '1v1') {
     gasClouds: [],
     mortarStrikes: [],
     bloodStains: [],
+    floorTraps,
+    wallTraps,
     pickups: [],
   };
 }

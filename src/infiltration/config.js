@@ -20,6 +20,8 @@ export const CELL = {
   DOOR_OPEN: 12,
   BARREL: 13,
   BOOKSHELF: 14,
+  LAVA: 15,
+  BRIDGE: 16,
 };
 
 export const FLOOR_CELLS = new Set([
@@ -28,6 +30,7 @@ export const FLOOR_CELLS = new Set([
   CELL.CASTLE_FLOOR,
   CELL.RED_CARPET,
   CELL.RUBBLE,
+  CELL.BRIDGE,
 ]);
 
 export const ALERT_STATE = {
@@ -266,7 +269,15 @@ export const PROP_TYPES = {
   PLANT: { id: 'PLANT', prompt: '[E] BUSCAR EN MACETA', destructible: true, hp: 25, blocksMove: false },
   TABLE: { id: 'TABLE', prompt: '', destructible: true, hp: 50, blocksMove: true },
   BUNK: { id: 'BUNK', prompt: '[E] REVISAR LITERA', destructible: true, hp: 60, blocksMove: true },
-  STATUE: { id: 'STATUE', prompt: '[E] INSPECCIONAR ESTATUA', destructible: true, hp: 120, blocksMove: true },
+  STATUE: { id: 'STATUE', prompt: '[E] INSPECCIONAR ESTATUA', destructible: true, hp: 110, blocksMove: true },
+  ARCHIVE: { id: 'ARCHIVE', prompt: '[E] REGISTRAR ARCHIVADOR', destructible: true, hp: 48, blocksMove: true, dropOnBreak: 'AMMO' },
+  CLOCK: { id: 'CLOCK', prompt: '[E] REVISAR RELOJ ANTIGUO', destructible: true, hp: 32, blocksMove: true, dropOnBreak: 'GADGET' },
+  ARMOR_RACK: { id: 'ARMOR_RACK', prompt: '[E] EQUIPAR BLINDAJE', destructible: true, hp: 55, blocksMove: true, dropOnBreak: 'ARMOR' },
+  COMPUTER: { id: 'COMPUTER', prompt: '[E] HACKEAR TERMINAL', destructible: true, hp: 40, blocksMove: true, dropOnBreak: 'AMMO' },
+  AMMO_PALLET: { id: 'AMMO_PALLET', prompt: '[E] RECOGER MUNICIÓN', destructible: true, hp: 35, blocksMove: true, dropOnBreak: 'AMMO' },
+  MED_CABINET: { id: 'MED_CABINET', prompt: '[E] ABRIR BOTIQUÍN', destructible: true, hp: 30, blocksMove: false, dropOnBreak: 'HEALTH' },
+  TORCH: { id: 'TORCH', prompt: '', destructible: true, hp: 18, blocksMove: false },
+  OIL_DRUM: { id: 'OIL_DRUM', prompt: '', destructible: true, hp: 22, blocksMove: true, explosive: true },
 };
 
 // ==================== COFRES Y ARMARIOS DE ARMAS ====================
@@ -418,6 +429,7 @@ export const DEFAULT_SETTINGS = {
   screenShake: true,
   banterFrequency: 'normal',           // 'off' | 'normal' | 'chatty'
   sfxVolume: 1.0,                      // 0 | 0.5 | 1.0
+  performanceMode: false,              // Modo ligero/fluido gráfico
 };
 
 export const GAME_MODE = {

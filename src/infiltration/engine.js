@@ -21,7 +21,7 @@ import {
   VIEW_W,
   WEAPON_ORDER,
   WEAPONS,
-} from './config.js?v=9';
+} from './config.js?v=10';
 import {
   pickConversationPair,
   pickEnemyIdleLine,
@@ -114,7 +114,9 @@ export class InfiltrationEngine {
     this.raceDamage = { A: 0, B: 0 };
     this.raceWinner = null;
     this.hordeWave = 1;
-    this.hordeTimer = 210;
+    this.hordeTimer = 260;
+    this.eagleAttackNotifyCooldown = 0;
+    this.eagleAlertBanner = null;
     this.startRun([{ slot: 0, name: 'ALFA', color: SQUAD_COLORS[0], skin: 'COMMANDO' }], 12345, false);
   }
 
@@ -387,7 +389,9 @@ export class InfiltrationEngine {
     this.raceDamage = { A: 0, B: 0 };
     this.raceWinner = null;
     this.hordeWave = 1;
-    this.hordeTimer = 210;
+    this.hordeTimer = 260;
+    this.eagleAttackNotifyCooldown = 0;
+    this.eagleAlertBanner = null;
     this.totalKills = 0;
     this.totalFrames = 0;
     this.totalAlarms = 0;
@@ -894,12 +898,18 @@ export class InfiltrationEngine {
     this._updateEnemies();
     this._processPendingExplosions();
     this._updateHazards();
+    this._updateTraps();
     this._updatePickups();
     this._updateSmokes();
     if (this.frame % 12 === 0) this._updateDoors();
     this._updateAlertStatus();
     if (this.gameMode === GAME_MODE.EAGLE_RACE) {
       this._updateRaceHordes();
+    }
+    if (this.eagleAttackNotifyCooldown > 0) this.eagleAttackNotifyCooldown--;
+    if (this.eagleAlertBanner) {
+      this.eagleAlertBanner.timer--;
+      if (this.eagleAlertBanner.timer <= 0) this.eagleAlertBanner = null;
     }
     this._updateAmbientBanter();
     this._updateEffects();
@@ -1002,6 +1012,19 @@ export class InfiltrationEngine {
     if (it.type === 'switch') {
       it.target.used = true;
       this._applySaboteurBonus(p);
+      if (it.target.isLaserSwitch) {
+        let disabled = 0;
+        for (let ei = this.enemies.length - 1; ei >= 0; ei--) {
+          const e = this.enemies[ei];
+          if (e.kind === ENEMY_KIND.LASER && e.sector === it.target.targetSector) {
+            e.empTimer = 999999;
+            disabled++;
+          }
+        }
+        this._sfx('emp');
+        this._addFloatingText(it.target.x, it.target.y - 18, `⚡ ¡LÁSER DESACTIVADO! (${disabled})`, '#38bdf8');
+        return;
+      }
       const door = this.level.doors.find((d) => d.sector === it.target.sector);
       if (door && !door.open) this._openDoor(door, 'INTERRUPTOR ACTIVADO — PUERTA ABIERTA');
       else this._sfx('pickup');
@@ -1095,6 +1118,29 @@ export class InfiltrationEngine {
       } else {
         this.grantRandomAbility(p, prop);
       }
+    } else if (prop.type === 'ARCHIVE' || prop.type === 'CLOCK' || prop.type === 'COMPUTER') {
+      this._sfx('loot');
+      this._applySaboteurBonus(p);
+      if (!this.level.mapRevealed && Math.random() < 0.4) {
+        this.level.mapRevealed = true;
+        this._addFloatingText(prop.x, prop.y - 20, '🗺️ ¡MAPA REVELADO!', '#facc15');
+      } else {
+        this._spawnPickup(prop.x, prop.y + 8, Math.random() < 0.5 ? 'AMMO' : 'GADGET');
+        this._addFloatingText(prop.x, prop.y - 18, '📦 ¡DATOS Y SUMINISTROS!', '#38bdf8');
+      }
+    } else if (prop.type === 'ARMOR_RACK') {
+      this._sfx('pickup');
+      p.armor = Math.min(p.maxArmor, p.armor + 35);
+      this._addFloatingText(prop.x, prop.y - 18, '🛡️ +35 BLINDAJE', '#60a5fa');
+    } else if (prop.type === 'AMMO_PALLET') {
+      this._sfx('pickup');
+      for (const id of p.unlockedWeapons) p.ammoInMag[id] = WEAPONS[id].magSize;
+      p.reloadTimer = 0;
+      this._addFloatingText(prop.x, prop.y - 18, '🔫 MUNICIÓN RECARGADA', '#facc15');
+    } else if (prop.type === 'MED_CABINET') {
+      this._sfx('pickup');
+      p.hp = Math.min(p.maxHp, p.hp + 35);
+      this._addFloatingText(prop.x, prop.y - 18, '🏥 +35 SALUD', '#34d399');
     } else if (prop.type === 'PLANT' || prop.type === 'BUNK' || prop.type === 'STATUE') {
       this._sfx('pickup');
       const roll = Math.random();
@@ -1612,6 +1658,16 @@ export class InfiltrationEngine {
       }
     }
 
+    if (this.gameMode === GAME_MODE.EAGLE_RACE && ownerSlot !== null) {
+      for (const op of this.players) {
+        if (!this._canHarmOperative(ownerSlot, op) || op.downed || op.dashTimer > 2 || op.hiddenInPropId) continue;
+        const d = Math.hypot(op.x - x, op.y - y);
+        if (d > radius + op.radius) continue;
+        const fall = 1 - Math.min(1, d / (radius + op.radius)) * 0.5;
+        this._damageOperative(op, Math.round(damage * fall), ownerSlot);
+      }
+    }
+
     if (fromEnemy || neutral) {
       const pf = neutral ? 0.55 : 1;
       for (const op of this.players) {
@@ -1832,8 +1888,51 @@ export class InfiltrationEngine {
         }
       }
 
+      // Colisión de proyectiles con mobiliario destructible (cajas, armarios, bidones de aceite, ordenadores...)
+      let hitProp = false;
+      for (const pr of lvl.props) {
+        if (pr.hp <= 0) continue;
+        const pDef = PROP_TYPES[pr.type];
+        if (!pDef?.destructible) continue;
+        if (Math.hypot(b.x - pr.x, b.y - pr.y) > 13) continue;
+        if (b.type === 'rocket') {
+          boom();
+          hitProp = true;
+          break;
+        }
+        pr.hp -= b.wallDamage || b.damage || 12;
+        this._spawnParticles(b.x, b.y, '#cbd5e1', 3, 1.5);
+        if (pr.hp <= 0) this._destroyProp(pr);
+        kill();
+        hitProp = true;
+        break;
+      }
+      if (hitProp) continue;
+
       if (b.fromPlayer) {
         let consumed = false;
+        // En modo 1v1 / 2v2, las balas de un jugador también pueden dañar a rivales!
+        if (this.gameMode === GAME_MODE.EAGLE_RACE) {
+          for (const op of this.players) {
+            if (!this._canHarmOperative(b.ownerSlot, op)) continue;
+            if (op.downed || op.dashTimer > 2 || op.hiddenInPropId || op.invulnTimer > 0) continue;
+            if (Math.hypot(b.x - op.x, b.y - op.y) > op.radius + 3) continue;
+            if (b.type === 'rocket') {
+              boom();
+              consumed = true;
+              break;
+            }
+            if (b.type === 'tesla') {
+              op.stamina = Math.max(0, op.stamina - 22);
+              op.slowTimer = Math.max(op.slowTimer, 55);
+            }
+            this._damageOperative(op, b.damage, b.ownerSlot);
+            kill();
+            consumed = true;
+            break;
+          }
+          if (consumed) continue;
+        }
         for (let ei = this.enemies.length - 1; ei >= 0; ei--) {
           const e = this.enemies[ei];
           if (b.hitIds && b.hitIds.has(e.id)) continue;
@@ -2029,7 +2128,70 @@ export class InfiltrationEngine {
     }
   }
 
-  _damageOperative(op, amount) {
+  _canHarmOperative(attackerSlot, targetOp) {
+    if (this.gameMode !== GAME_MODE.EAGLE_RACE || attackerSlot === null || attackerSlot === undefined) return false;
+    if (targetOp.slot === attackerSlot) return false;
+    if (this.raceTeamMode === '2v2') {
+      const atkTeam = attackerSlot % 2 === 0 ? 'A' : 'B';
+      return targetOp.team !== atkTeam;
+    }
+    return true;
+  }
+
+  _destroyProp(pr) {
+    pr.hp = 0;
+    const pDef = PROP_TYPES[pr.type];
+    this._sfx('wall');
+    this._spawnParticles(pr.x, pr.y, pDef?.explosive ? '#f97316' : '#a16207', 12, 2.5);
+    if (pDef?.explosive) {
+      this.pendingExplosions.push({ x: pr.x, y: pr.y, radius: 66, damage: 85, neutral: true, color: '#f97316' });
+    } else if (pDef?.dropOnBreak && Math.random() < 0.7) {
+      this._spawnPickup(pr.x, pr.y, pDef.dropOnBreak);
+    }
+  }
+
+  _updateTraps() {
+    const lvl = this.level;
+    if (Array.isArray(lvl.floorTraps)) {
+      for (const ft of lvl.floorTraps) {
+        ft.timer = (ft.timer + 1) % ft.period;
+        if (ft.timer >= 120 && ft.timer % 20 === 1) {
+          for (const op of this.players) {
+            if (op.downed || op.dashTimer > 2 || op.hiddenInPropId || op.invulnTimer > 0) continue;
+            if (Math.hypot(op.x - ft.x, op.y - ft.y) <= 15) {
+              op.slowTimer = Math.max(op.slowTimer, 40);
+              this._damageOperative(op, 14);
+              this._addFloatingText(op.x, op.y - 16, '🩸 ¡TRAMPA!', '#ef4444');
+            }
+          }
+        }
+      }
+    }
+    if (Array.isArray(lvl.wallTraps)) {
+      for (const wt of lvl.wallTraps) {
+        wt.timer = (wt.timer + 1) % wt.period;
+        if (wt.timer === 0) {
+          this.bullets.push({
+            type: 'bullet',
+            fromPlayer: false,
+            x: wt.x + Math.cos(wt.angle) * 14,
+            y: wt.y + Math.sin(wt.angle) * 14,
+            prevX: wt.x,
+            prevY: wt.y,
+            vx: Math.cos(wt.angle) * 5.8,
+            vy: Math.sin(wt.angle) * 5.8,
+            damage: 18,
+            wallDamage: 4,
+            color: '#fb923c',
+            life: 44,
+            traveled: 0,
+          });
+        }
+      }
+    }
+  }
+
+  _damageOperative(op, amount, attackerSlot = null) {
     if (op.downed || op.hiddenInPropId || op.invulnTimer > 0) return;
     if (op.slot === this.localSlot) this.camera.shake = Math.max(this.camera.shake, 4);
     this._spawnBloodSplatter(op.x, op.y, 0.8);
@@ -2049,7 +2211,12 @@ export class InfiltrationEngine {
       op.downed = true;
       if (this.gameMode === GAME_MODE.EAGLE_RACE) {
         op.respawnTimer = 240;
-        this._addFloatingText(op.x, op.y - 20, `💀 ${op.name} · REAPARECE EN 4s`, '#f87171');
+        const killer = attackerSlot !== null ? this.players.find((pl) => pl.slot === attackerSlot) : null;
+        if (killer) {
+          this._addFloatingText(op.x, op.y - 20, `💀 ${killer.name} ABATIÓ A ${op.name} (4s)`, '#f87171');
+        } else {
+          this._addFloatingText(op.x, op.y - 20, `💀 ${op.name} · REAPARECE EN 4s`, '#f87171');
+        }
       } else if (this.players.length > 1) {
         this._addFloatingText(op.x, op.y - 20, `¡${op.name} CAÍDO!`, '#ef4444');
       }
@@ -2065,6 +2232,13 @@ export class InfiltrationEngine {
     if (this.gameMode === GAME_MODE.EAGLE_RACE && attackerSlot !== null) {
       const team = attackerSlot % 2 === 0 ? 'A' : 'B';
       this.raceDamage[team] = (this.raceDamage[team] || 0) + actualDmg;
+    }
+    if (core.hp > 0 && this.eagleAttackNotifyCooldown <= 0) {
+      this.eagleAttackNotifyCooldown = 240;
+      const atkOp = attackerSlot !== null ? this.players.find((pl) => pl.slot === attackerSlot) : null;
+      const who = atkOp ? atkOp.name : 'UN OPERATIVO';
+      this.eagleAlertBanner = { text: `⚠️ ¡${who} ESTÁ DESTRUYENDO EL ÁGUILA!`, timer: 170 };
+      this._sfx('alarm');
     }
     this._spawnParticles(core.x, core.y, '#facc15', 6, 2.8);
     if (wasAboveHalf && core.hp <= core.maxHp * 0.5 && core.hp > 0 && this.player) {
@@ -2101,18 +2275,19 @@ export class InfiltrationEngine {
     if (this.hordeTimer > 0) return;
 
     this.hordeWave++;
-    this.hordeTimer = Math.max(135, 270 - this.hordeWave * 10);
-    if (this.enemies.length >= 28) return;
+    this.hordeTimer = Math.max(220, 340 - this.hordeWave * 8);
+    // Reducimos el límite de enemigos para priorizar el duelo 1v1 / 2v2!
+    if (this.enemies.length >= 10) return;
 
     const diff = DIFFICULTY_PROFILES[this.settings.difficulty] || DIFFICULTY_PROFILES.soldier;
     const hordePool =
       this.hordeWave <= 2
-        ? [ENEMY_KIND.PATROL, ENEMY_KIND.DOG, ENEMY_KIND.DRONE, ENEMY_KIND.MEDIC]
+        ? [ENEMY_KIND.PATROL, ENEMY_KIND.DOG, ENEMY_KIND.DRONE]
         : this.hordeWave <= 5
-          ? [ENEMY_KIND.PATROL, ENEMY_KIND.DOG, ENEMY_KIND.FLAMER, ENEMY_KIND.ELITE, ENEMY_KIND.CHEMIST, ENEMY_KIND.TESLA_TROOPER]
-          : [ENEMY_KIND.ELITE, ENEMY_KIND.HEAVY, ENEMY_KIND.FLAMER, ENEMY_KIND.ASSASSIN, ENEMY_KIND.BAZOOKA, ENEMY_KIND.CHEMIST, ENEMY_KIND.TESLA_TROOPER];
+          ? [ENEMY_KIND.PATROL, ENEMY_KIND.DOG, ENEMY_KIND.FLAMER, ENEMY_KIND.ELITE, ENEMY_KIND.TESLA_TROOPER]
+          : [ENEMY_KIND.ELITE, ENEMY_KIND.HEAVY, ENEMY_KIND.ASSASSIN, ENEMY_KIND.CHEMIST, ENEMY_KIND.TESLA_TROOPER];
 
-    const count = Math.min(5, 28 - this.enemies.length);
+    const count = Math.min(2, 10 - this.enemies.length);
     const core = this.level.eagleCore;
     for (let i = 0; i < count; i++) {
       const sp = spawners[(this.hordeWave + i * 3) % spawners.length];
@@ -2979,8 +3154,10 @@ export class InfiltrationEngine {
 
   // ==================== EFECTOS ====================
   _spawnParticles(x, y, color, count, maxSpeed) {
-    if (this.particles.length > 900) return;
-    for (let i = 0; i < count; i++) {
+    const perf = Boolean(this.settings?.performanceMode);
+    if (this.particles.length > (perf ? 220 : 900)) return;
+    const actualCount = perf ? Math.max(1, Math.ceil(count * 0.25)) : count;
+    for (let i = 0; i < actualCount; i++) {
       const a = Math.random() * Math.PI * 2;
       const spd = 0.4 + Math.random() * maxSpeed;
       this.particles.push({
@@ -3068,6 +3245,8 @@ export class InfiltrationEngine {
       hw: this.hordeWave,
       rd: this.raceDamage,
       rw: this.raceWinner,
+      eab: this.eagleAlertBanner,
+      ftp: (this.level.floorTraps || []).map((t) => t.timer),
       lv: { d: this.depth, s: this.level.seed },
       mr: this.level.mapRevealed ? 1 : 0,
       lf: this.levelFrames,
@@ -3147,6 +3326,7 @@ export class InfiltrationEngine {
     this.hordeWave = snap.hw || 1;
     if (snap.rd) this.raceDamage = snap.rd;
     this.raceWinner = snap.rw || null;
+    this.eagleAlertBanner = snap.eab || null;
 
     const wantRace = this.gameMode === GAME_MODE.EAGLE_RACE;
     if (
@@ -3210,6 +3390,11 @@ export class InfiltrationEngine {
     lvl.smokes = snap.sm || [];
     lvl.gasClouds = snap.gc || [];
     lvl.mortarStrikes = snap.ms || [];
+    if (Array.isArray(snap.ftp) && Array.isArray(lvl.floorTraps)) {
+      snap.ftp.forEach((t, i) => {
+        if (lvl.floorTraps[i]) lvl.floorTraps[i].timer = t;
+      });
+    }
     if (Array.isArray(snap.bs)) lvl.bloodStains = snap.bs;
     this.decoys = snap.dc || [];
     if (Array.isArray(snap.sb)) {

@@ -11,10 +11,10 @@ import {
   VIEW_H,
   VIEW_W,
   WEAPONS,
-} from './infiltration/config.js?v=9';
-import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js?v=9';
-import { NetworkRoomManager } from './infiltration/network.js?v=9';
-import { InfiltrationRenderer } from './infiltration/renderer.js?v=9';
+} from './infiltration/config.js?v=10';
+import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js?v=10';
+import { NetworkRoomManager } from './infiltration/network.js?v=10';
+import { InfiltrationRenderer } from './infiltration/renderer.js?v=10';
 
 const STORAGE_SETTINGS_KEY = 'ironEagleSettings_v1';
 const STORAGE_PROFILE_KEY = 'ironEagleProfile_v1';
@@ -78,6 +78,7 @@ const cfgBanter = document.getElementById('cfgBanter');
 const cfgVolume = document.getElementById('cfgVolume');
 const cfgWeather = document.getElementById('cfgWeather');
 const cfgShake = document.getElementById('cfgShake');
+const cfgPerfMode = document.getElementById('cfgPerfMode');
 
 const lobbyCodeDisplay = document.getElementById('lobbyCodeDisplay');
 const cfgGameMode = document.getElementById('cfgGameMode');
@@ -478,12 +479,13 @@ function syncSettingsToUIAndEngine() {
   cfgVolume.value = String(userSettings.sfxVolume);
   cfgWeather.checked = Boolean(userSettings.weatherEnabled);
   cfgShake.checked = Boolean(userSettings.screenShake);
+  cfgPerfMode.checked = Boolean(userSettings.performanceMode);
   muteBtn.textContent = userSettings.sfxVolume <= 0 ? '🔇' : '🔊';
   engine.applySettings(userSettings);
   updateControlsLegend();
 }
 
-for (const el of [cfgControlScheme, cfgGore, cfgDifficulty, cfgAimSpeed, cfgBanter, cfgVolume, cfgWeather, cfgShake]) {
+for (const el of [cfgControlScheme, cfgGore, cfgDifficulty, cfgAimSpeed, cfgBanter, cfgVolume, cfgWeather, cfgShake, cfgPerfMode]) {
   el.addEventListener('change', () => {
     userSettings.controlScheme = cfgControlScheme.value;
     userSettings.goreLevel = cfgGore.value;
@@ -493,6 +495,7 @@ for (const el of [cfgControlScheme, cfgGore, cfgDifficulty, cfgAimSpeed, cfgBant
     userSettings.sfxVolume = Number(cfgVolume.value);
     userSettings.weatherEnabled = cfgWeather.checked;
     userSettings.screenShake = cfgShake.checked;
+    userSettings.performanceMode = cfgPerfMode.checked;
     saveSettings();
     syncSettingsToUIAndEngine();
   });

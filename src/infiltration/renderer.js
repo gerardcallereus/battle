@@ -13,7 +13,7 @@ import {
   VIEW_H,
   VIEW_W,
   WEAPONS,
-} from './config.js?v=9';
+} from './config.js?v=10';
 import { GAME_STATE } from './engine.js';
 
 export class InfiltrationRenderer {
@@ -214,6 +214,30 @@ export class InfiltrationRenderer {
       g.fillRect(11, 8, 4, 3);
     });
 
+    atlas[CELL.LAVA] = make((g) => {
+      g.fillStyle = '#9a3412';
+      g.fillRect(0, 0, 32, 32);
+      g.fillStyle = '#ea580c';
+      g.fillRect(2, 2, 14, 10);
+      g.fillRect(14, 16, 15, 12);
+      g.fillStyle = '#facc15';
+      g.fillRect(6, 5, 6, 4);
+      g.fillRect(18, 20, 7, 4);
+      g.fillRect(4, 22, 4, 3);
+    });
+
+    atlas[CELL.BRIDGE] = make((g) => {
+      g.fillStyle = '#9a3412';
+      g.fillRect(0, 0, 32, 32);
+      g.fillStyle = '#451a03';
+      g.fillRect(1, 0, 30, 32);
+      g.fillStyle = '#92400e';
+      for (let y = 1; y < 31; y += 6) g.fillRect(2, y, 28, 4);
+      g.fillStyle = '#78350f';
+      g.fillRect(2, 0, 3, 32);
+      g.fillRect(27, 0, 3, 32);
+    });
+
     this.atlasCache.set(b.id, atlas);
     return atlas;
   }
@@ -259,10 +283,49 @@ export class InfiltrationRenderer {
           ctx.drawImage(tileImg, x, y);
         }
 
+        if (cell === CELL.LAVA && !engine.settings?.performanceMode && (engine.frame + r * 3 + c * 5) % 40 < 14) {
+          ctx.fillStyle = 'rgba(253, 224, 71, 0.35)';
+          ctx.fillRect(x + 8 + ((c * 7) % 12), y + 8 + ((r * 5) % 12), 5, 5);
+        }
+
         if (cell === CELL.BRICK && level.hpGrid[r][c] > 0 && level.hpGrid[r][c] < 95) {
           ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
           ctx.fillRect(x + 6, y + 6, 20, 14);
         }
+      }
+    }
+
+    // Trampas de suelo (pinchos cíclicos) y trampas de pared
+    if (Array.isArray(level.floorTraps)) {
+      for (const ft of level.floorTraps) {
+        if (ft.x < camX - 24 || ft.x > camX + VIEW_W + 24 || ft.y < camY - 24 || ft.y > camY + VIEW_H + 24) continue;
+        const x = Math.round(ft.x);
+        const y = Math.round(ft.y);
+        const active = ft.timer >= 120;
+        const warn = ft.timer >= 95 && ft.timer < 120;
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(x - 11, y - 11, 22, 22);
+        ctx.strokeStyle = active ? '#ef4444' : warn ? '#facc15' : '#475569';
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(x - 11, y - 11, 22, 22);
+        ctx.fillStyle = active ? '#e2e8f0' : warn ? '#facc15' : '#334155';
+        for (const [dx, dy] of [[-5, -5], [5, -5], [-5, 5], [5, 5], [0, 0]]) {
+          ctx.fillRect(x + dx - 1.5, y + dy - 1.5, active ? 4 : 2.5, active ? 4 : 2.5);
+        }
+      }
+    }
+    if (Array.isArray(level.wallTraps)) {
+      for (const wt of level.wallTraps) {
+        const x = Math.round(wt.x);
+        const y = Math.round(wt.y);
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(wt.angle);
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(-7, -7, 14, 14);
+        ctx.fillStyle = wt.timer > wt.period - 20 ? '#ef4444' : '#f97316';
+        ctx.fillRect(3, -3, 5, 6);
+        ctx.restore();
       }
     }
 
@@ -356,15 +419,18 @@ export class InfiltrationRenderer {
       if (e.kind === ENEMY_KIND.LASER) {
         this._drawLaserBarrier(ctx, e, engine.frame);
       } else if (e.empTimer <= 0 && e.visionPoly && e.visionPoly.length >= 3) {
-        this._drawVisionCone(ctx, e);
+        this._drawVisionCone(ctx, e, Boolean(engine.settings?.performanceMode));
       }
     }
 
-    for (const ai of engine.afterimages) {
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
-      ctx.beginPath();
-      ctx.arc(ai.x, ai.y, 9, 0, Math.PI * 2);
-      ctx.fill();
+    const perf = Boolean(engine.settings?.performanceMode);
+    if (!perf) {
+      for (const ai of engine.afterimages) {
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
+        ctx.beginPath();
+        ctx.arc(ai.x, ai.y, 9, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     // Patitos de goma señuelo parlantes
@@ -526,7 +592,7 @@ export class InfiltrationRenderer {
     this._drawSpeechBubbles(ctx, engine, camX, camY);
 
     // Efecto climático sutil del bioma
-    if (engine.settings?.weatherEnabled !== false) {
+    if (engine.settings?.weatherEnabled !== false && !engine.settings?.performanceMode) {
       this._drawWeather(ctx, biome, engine.frame);
     }
     this._drawScreenOverlays(ctx, engine);
@@ -833,6 +899,85 @@ export class InfiltrationRenderer {
         ctx.arc(x, y - 1, 5, 0, Math.PI * 2);
         ctx.fill();
         break;
+
+      case 'ARCHIVE':
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(x - 9, y - 10, 18, 20);
+        ctx.fillStyle = '#64748b';
+        ctx.fillRect(x - 7, y - 8, 14, 7);
+        ctx.fillRect(x - 7, y + 1, 14, 7);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(x - 2, y - 5, 4, 2);
+        ctx.fillRect(x - 2, y + 4, 4, 2);
+        break;
+
+      case 'CLOCK':
+        ctx.fillStyle = '#451a03';
+        ctx.fillRect(x - 7, y - 12, 14, 24);
+        ctx.fillStyle = '#fef3c7';
+        ctx.beginPath();
+        ctx.arc(x, y - 5, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(x - 1, y + 2, 2, 7);
+        break;
+
+      case 'ARMOR_RACK':
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(x - 10, y - 9, 20, 18);
+        ctx.fillStyle = '#60a5fa';
+        ctx.fillRect(x - 6, y - 7, 12, 13);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(x - 3, y - 4, 6, 4);
+        break;
+
+      case 'COMPUTER':
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(x - 11, y - 8, 22, 16);
+        ctx.fillStyle = pr.used ? '#334155' : (frame >> 3) % 2 === 0 ? '#22d3ee' : '#38bdf8';
+        ctx.fillRect(x - 8, y - 6, 16, 9);
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(x - 6, y + 4, 12, 3);
+        break;
+
+      case 'AMMO_PALLET':
+        ctx.fillStyle = '#78350f';
+        ctx.fillRect(x - 11, y - 9, 22, 18);
+        ctx.fillStyle = '#3f6212';
+        ctx.fillRect(x - 9, y - 7, 8, 14);
+        ctx.fillRect(x + 1, y - 7, 8, 14);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(x - 7, y - 2, 4, 4);
+        ctx.fillRect(x + 3, y - 2, 4, 4);
+        break;
+
+      case 'MED_CABINET':
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(x - 9, y - 9, 18, 18);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(x - 5, y - 1.5, 10, 3);
+        ctx.fillRect(x - 1.5, y - 5, 3, 10);
+        break;
+
+      case 'TORCH':
+        ctx.fillStyle = '#475569';
+        ctx.beginPath();
+        ctx.arc(x, y, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = (frame >> 2) % 2 === 0 ? '#f97316' : '#facc15';
+        ctx.beginPath();
+        ctx.arc(x, y - 1, 4, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+
+      case 'OIL_DRUM':
+        ctx.fillStyle = '#18181b';
+        ctx.beginPath();
+        ctx.arc(x, y, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#f97316';
+        ctx.fillRect(x - 6, y - 2, 12, 4);
+        break;
     }
 
     if (isNearby) {
@@ -890,7 +1035,7 @@ export class InfiltrationRenderer {
       ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
       ctx.fillRect(x - 58, y - 22, 116, 12);
       ctx.fillStyle = '#38bdf8';
-      ctx.fillText('[E] ABRIR PUERTA SECTOR', x, y - 13);
+      ctx.fillText(sw.isLaserSwitch ? '[E] DESACTIVAR LÁSER' : '[E] ABRIR PUERTA SECTOR', x, y - 13);
     }
   }
 
@@ -927,33 +1072,44 @@ export class InfiltrationRenderer {
     }
   }
 
-  _drawVisionCone(ctx, e) {
+  _drawVisionCone(ctx, e, perfMode = false) {
     const poly = e.visionPoly;
     const isAlert = e.aiState === 'ALERT' || e.suspicion >= 0.85;
     const isSusp = !isAlert && (e.aiState === 'SUSPICIOUS' || e.suspicion > 0.2);
 
-    const grad = ctx.createRadialGradient(e.x, e.y, 6, e.x, e.y, e.viewRange);
-    if (isAlert) {
-      grad.addColorStop(0, 'rgba(239, 68, 68, 0.42)');
-      grad.addColorStop(1, 'rgba(239, 68, 68, 0.03)');
-    } else if (isSusp) {
-      grad.addColorStop(0, 'rgba(250, 204, 21, 0.36)');
-      grad.addColorStop(1, 'rgba(250, 204, 21, 0.03)');
-    } else if (e.kind === ENEMY_KIND.CAM_360) {
-      grad.addColorStop(0, 'rgba(168, 85, 247, 0.28)');
-      grad.addColorStop(1, 'rgba(168, 85, 247, 0.03)');
-    } else if (CAMERA_KINDS.has(e.kind) || e.kind === ENEMY_KIND.TURRET) {
-      grad.addColorStop(0, 'rgba(56, 189, 248, 0.26)');
-      grad.addColorStop(1, 'rgba(56, 189, 248, 0.02)');
-    } else if (e.kind === ENEMY_KIND.WATCHTOWER) {
-      grad.addColorStop(0, 'rgba(253, 224, 71, 0.30)');
-      grad.addColorStop(1, 'rgba(253, 224, 71, 0.02)');
+    if (perfMode) {
+      ctx.fillStyle = isAlert
+        ? 'rgba(239, 68, 68, 0.24)'
+        : isSusp
+          ? 'rgba(250, 204, 21, 0.22)'
+          : e.kind === ENEMY_KIND.CAM_360
+            ? 'rgba(168, 85, 247, 0.16)'
+            : CAMERA_KINDS.has(e.kind) || e.kind === ENEMY_KIND.TURRET
+              ? 'rgba(56, 189, 248, 0.16)'
+              : 'rgba(254, 249, 195, 0.13)';
     } else {
-      grad.addColorStop(0, 'rgba(254, 249, 195, 0.20)');
-      grad.addColorStop(1, 'rgba(254, 249, 195, 0.02)');
+      const grad = ctx.createRadialGradient(e.x, e.y, 6, e.x, e.y, e.viewRange);
+      if (isAlert) {
+        grad.addColorStop(0, 'rgba(239, 68, 68, 0.42)');
+        grad.addColorStop(1, 'rgba(239, 68, 68, 0.03)');
+      } else if (isSusp) {
+        grad.addColorStop(0, 'rgba(250, 204, 21, 0.36)');
+        grad.addColorStop(1, 'rgba(250, 204, 21, 0.03)');
+      } else if (e.kind === ENEMY_KIND.CAM_360) {
+        grad.addColorStop(0, 'rgba(168, 85, 247, 0.28)');
+        grad.addColorStop(1, 'rgba(168, 85, 247, 0.03)');
+      } else if (CAMERA_KINDS.has(e.kind) || e.kind === ENEMY_KIND.TURRET) {
+        grad.addColorStop(0, 'rgba(56, 189, 248, 0.26)');
+        grad.addColorStop(1, 'rgba(56, 189, 248, 0.02)');
+      } else if (e.kind === ENEMY_KIND.WATCHTOWER) {
+        grad.addColorStop(0, 'rgba(253, 224, 71, 0.30)');
+        grad.addColorStop(1, 'rgba(253, 224, 71, 0.02)');
+      } else {
+        grad.addColorStop(0, 'rgba(254, 249, 195, 0.20)');
+        grad.addColorStop(1, 'rgba(254, 249, 195, 0.02)');
+      }
+      ctx.fillStyle = grad;
     }
-
-    ctx.fillStyle = grad;
     ctx.beginPath();
     ctx.moveTo(poly[0].x, poly[0].y);
     for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i].x, poly[i].y);
@@ -1515,6 +1671,19 @@ export class InfiltrationRenderer {
       ctx.strokeRect(0, 0, VIEW_W, VIEW_H);
     }
 
+    if (engine.eagleAlertBanner && engine.eagleAlertBanner.timer > 0) {
+      const blink = (engine.frame >> 3) % 2 === 0;
+      ctx.fillStyle = blink ? 'rgba(185, 28, 28, 0.92)' : 'rgba(127, 29, 29, 0.92)';
+      ctx.fillRect(VIEW_W / 2 - 175, 10, 350, 22);
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(VIEW_W / 2 - 175, 10, 350, 22);
+      ctx.fillStyle = '#fef08a';
+      ctx.font = 'bold 10px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(engine.eagleAlertBanner.text, VIEW_W / 2, 24);
+    }
+
     const obj = engine.getObjective?.();
     const p = engine.player;
     if (obj && p) {
@@ -1557,6 +1726,8 @@ export class InfiltrationRenderer {
         const cell = engine.level.grid[r][c];
         if (cell === CELL.STEEL) ctx.fillStyle = '#334155';
         else if (cell === CELL.BRICK) ctx.fillStyle = '#b9412c';
+        else if (cell === CELL.LAVA) ctx.fillStyle = '#ea580c';
+        else if (cell === CELL.BRIDGE) ctx.fillStyle = '#a16207';
         else if (cell === CELL.DOOR) ctx.fillStyle = '#eab308';
         else if (cell === CELL.BUSH) ctx.fillStyle = '#15803d';
         else if (cell === CELL.STONE_FLOOR || cell === CELL.CASTLE_FLOOR || cell === CELL.RED_CARPET) {
