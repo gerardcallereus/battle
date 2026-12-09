@@ -35,8 +35,8 @@ body {
   justify-content: space-between;
   width: 100dvw;
   height: 100dvh;
-  padding: 0.45rem 0.75rem;
-  gap: 0.4rem;
+  padding: 0.38rem 0.7rem;
+  gap: 0.32rem;
 }
 
 .hidden {
@@ -54,7 +54,7 @@ body {
   background: var(--panel-bg);
   border: 1px solid var(--border-muted);
   border-radius: 10px;
-  padding: 0.35rem 0.58rem;
+  padding: 0.32rem 0.58rem;
   font-size: 0.69rem;
   overflow-x: auto;
 }
@@ -62,7 +62,7 @@ body {
 .hud-group {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.42rem;
   flex-shrink: 0;
 }
 
@@ -91,7 +91,7 @@ body {
   padding: 0.22rem 0.44rem;
   border-radius: 6px;
   font-size: 0.68rem;
-  width: 158px;
+  width: 162px;
   white-space: nowrap;
   text-align: center;
 }
@@ -164,7 +164,7 @@ body {
 }
 
 .bar-track {
-  width: 58px;
+  width: 62px;
   height: 7px;
   background: #090d16;
   border: 1px solid rgba(255, 255, 255, 0.14);
@@ -173,7 +173,7 @@ body {
 }
 
 .core-track {
-  width: 66px;
+  width: 68px;
 }
 
 .bar-fill {
@@ -199,49 +199,24 @@ body {
 
 .weapon-panel {
   background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(250, 204, 21, 0.35);
   border-radius: 6px;
-  padding: 0.18rem 0.45rem;
-  min-width: 92px;
+  padding: 0.16rem 0.55rem;
+  min-width: 132px;
   text-align: center;
 }
 
 .weapon-title {
   font-weight: 800;
   color: var(--gold);
-  font-size: 0.68rem;
+  font-size: 0.69rem;
+  white-space: nowrap;
 }
 
 .weapon-ammo {
-  font-size: 0.68rem;
+  font-size: 0.65rem;
   color: var(--text-main);
-}
-
-.gadget-strip {
-  display: flex;
-  gap: 0.24rem;
-}
-
-.gadget-chip {
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--text-dim);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 6px;
-  padding: 0.22rem 0.38rem;
-  font-family: inherit;
-  font-size: 0.68rem;
-  cursor: pointer;
-}
-
-.gadget-chip span {
-  font-weight: 800;
-  color: var(--text-main);
-}
-
-.gadget-chip.active {
-  background: rgba(250, 204, 21, 0.2);
-  color: var(--gold);
-  border-color: var(--gold);
+  white-space: nowrap;
 }
 
 .icon-btn {
@@ -251,6 +226,117 @@ body {
   border-radius: 6px;
   padding: 0.24rem 0.44rem;
   cursor: pointer;
+}
+
+/* Cinturón táctico de 10 ranuras (1..9, 0) */
+.hotbar-strip {
+  width: min(100%, 1240px);
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 0.3rem;
+  background: var(--panel-bg);
+  border: 1px solid var(--border-muted);
+  border-radius: 9px;
+  padding: 0.26rem 0.4rem;
+}
+
+.hotbar-slot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem;
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--text-main);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 6px;
+  padding: 0.22rem 0.38rem;
+  font-family: inherit;
+  font-size: 0.65rem;
+  cursor: pointer;
+  min-height: 31px;
+  overflow: hidden;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.hotbar-slot:hover:not(.empty-slot) {
+  border-color: rgba(250, 204, 21, 0.55);
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.hotbar-slot.active.weapon-slot {
+  background: rgba(250, 204, 21, 0.2);
+  border-color: var(--gold);
+  box-shadow: 0 0 10px rgba(250, 204, 21, 0.25);
+}
+
+.hotbar-slot.active.gadget-slot {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: var(--cyan);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.25);
+}
+
+.hotbar-slot.empty-slot {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.hotbar-slot.depleted {
+  opacity: 0.52;
+}
+
+.slot-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 15px;
+  height: 15px;
+  border-radius: 3px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: var(--text-dim);
+  font-size: 0.6rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.hotbar-slot.active .slot-key {
+  color: #090d16;
+  background: var(--gold);
+  border-color: var(--gold);
+}
+
+.hotbar-slot.active.gadget-slot .slot-key {
+  background: var(--cyan);
+  border-color: var(--cyan);
+}
+
+.slot-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 0;
+  flex: 1;
+  line-height: 1.12;
+}
+
+.slot-label {
+  font-weight: 800;
+  font-size: 0.62rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.slot-count {
+  font-size: 0.6rem;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.hotbar-slot.active .slot-count {
+  color: var(--text-main);
 }
 
 /* Lienzo central Pixel-Art */
@@ -293,18 +379,18 @@ body {
   }
 }
 
-/* Modals i Lobby Multijugador */
+/* Modales y Lobby Multijugador */
 .modal-card {
   position: absolute;
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  width: min(94%, 550px);
+  width: min(94%, 560px);
   background: rgba(11, 16, 27, 0.94);
   backdrop-filter: blur(10px);
   border: 2px solid rgba(250, 204, 21, 0.5);
   border-radius: 14px;
-  padding: 1.2rem 1.4rem;
+  padding: 1.15rem 1.35rem;
   text-align: center;
   box-shadow: 0 25px 65px rgba(0, 0, 0, 0.85);
 }
@@ -314,8 +400,8 @@ body {
 }
 
 .kicker {
-  font-size: 0.67rem;
-  letter-spacing: 0.09em;
+  font-size: 0.66rem;
+  letter-spacing: 0.08em;
   color: var(--gold);
   margin-bottom: 0.25rem;
   font-weight: 700;
@@ -342,7 +428,7 @@ body {
 }
 
 .desc {
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   line-height: 1.42;
   color: #cbd5e1;
   margin-bottom: 0.85rem;
@@ -352,11 +438,11 @@ body {
   background: rgba(30, 41, 59, 0.58);
   border: 1px solid rgba(56, 189, 248, 0.35);
   border-radius: 10px;
-  padding: 0.8rem 0.9rem;
-  margin-bottom: 0.85rem;
+  padding: 0.78rem 0.9rem;
+  margin-bottom: 0.82rem;
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
+  gap: 0.58rem;
 }
 
 .mp-row {
@@ -554,7 +640,7 @@ body {
   font-size: 0.82rem;
   border: none;
   border-radius: 8px;
-  padding: 0.58rem 1.15rem;
+  padding: 0.56rem 1.15rem;
   cursor: pointer;
   transition: filter 0.15s ease;
 }
@@ -575,26 +661,26 @@ body {
   color: #ffffff;
 }
 
-/* Peu de controls */
+/* Pie de controles */
 .controls-bar {
   width: min(100%, 1240px);
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 0.35rem 0.75rem;
-  font-size: 0.68rem;
+  gap: 0.3rem 0.72rem;
+  font-size: 0.67rem;
   color: var(--text-dim);
   background: var(--panel-bg);
   border: 1px solid var(--border-muted);
   border-radius: 8px;
-  padding: 0.32rem 0.7rem;
+  padding: 0.28rem 0.65rem;
 }
 
 kbd {
   background: rgba(255, 255, 255, 0.12);
   border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 4px;
-  padding: 0.05rem 0.3rem;
+  padding: 0.05rem 0.28rem;
   color: var(--text-main);
   font-size: 0.88em;
 }

@@ -1,6 +1,5 @@
 import { CELL, TILE_SIZE } from './config.js';
 
-// Cel·les opaques que bloquegen la línia de visió
 export function isCellOpaque(cell) {
   return (
     cell === CELL.STEEL ||
@@ -12,7 +11,6 @@ export function isCellOpaque(cell) {
   );
 }
 
-// Cel·les sòlides per a moviment a peu
 export function isCellSolidGround(cell) {
   return (
     cell === CELL.STEEL ||
@@ -26,7 +24,6 @@ export function isCellSolidGround(cell) {
   );
 }
 
-// Cel·les sòlides per a drons (volen per sobre de sacs i barrils)
 export function isCellSolidDrone(cell) {
   return (
     cell === CELL.STEEL ||
@@ -45,7 +42,6 @@ export function angleDiff(a, b) {
   return d;
 }
 
-// Raig 2D: s'atura en murs opacs o dins de núvols de fum
 export function castVisionRay(level, ox, oy, angle, maxDist) {
   const step = 4;
   const dx = Math.cos(angle);
@@ -118,4 +114,140 @@ export function distToSegment(px, py, x1, y1, x2, y2) {
   let t = len2 > 0 ? ((px - x1) * vx + (py - y1) * vy) / len2 : 0;
   t = Math.max(0, Math.min(1, t));
   return Math.hypot(px - (x1 + vx * t), py - (y1 + vy * t));
+}
+
+// Calcula el mejor ángulo abierto (sin mirar nunca a un muro) y el arco seguro de barrido
+export function computeBestOpenDirection(level, ox, oy, maxDist = 210) {
+  const N = 16;
+  const dists = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2;
+    dists[i] = castVisionRay(level, ox, oy, a, maxDist).dist;
+  }
+
+  let bestIdx = 0;
+  let bestScore = -1;
+  for (let i = 0; i < N; i++) {
+    const prev = dists[(i - 1 + N) % N];
+    const next = dists[(i + 1) % N];
+    const score = dists[i] * 0.55 + (prev + next) * 0.225;
+    if (score > bestScore) {
+      bestScore = score;
+      bestIdx = i;
+    }
+  }
+
+  const bestAngle = (bestIdx / N) * Math.PI * 2;
+  const bestDist = dists[bestIdx];
+
+  // Calcular cuánto puede girar a izquierda/derecha sin chocar con una pared cercana (<64px)
+  let freeSteps = 0;
+  for (let s = 1; s <= 3; s++) {
+    const dL = dists[(bestIdx - s + N) % N];
+    const dR = dists[(bestIdx + s) % N];
+    if (dL >= 68 && dR >= 68) freeSteps = s;
+    else break;
+  }
+  const sweepArc = Math.max(0.22, Math.min(0.82, (freeSteps * (Math.PI * 2)) / N + 0.16));
+
+  return { angle: bestAngle, dist: bestDist, sweepArc };
+}
+
+// Comprueba si se puede caminar en línea recta entre dos puntos sin chocar con celdas sólidas
+export function isWalkSegmentClear(level, x1, y1, x2, y2, isDrone = false) {
+  const dist = Math.hypot(x2 - x1, y2 - y1);
+  if (dist < 4) return true;
+  const steps = Math.ceil(dist / 10);
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const px = x1 + (x2 - x1) * t;
+    const py = y1 + (y2 - y1) * t;
+    for (const [ox, oy] of [[0, 0], [-8, -8], [8, -8], [-8, 8], [8, 8]]) {
+      const c = Math.floor((px + ox) / TILE_SIZE);
+      const r = Math.floor((py + oy) / TILE_SIZE);
+      if (r < 0 || r >= level.rows || c < 0 || c >= level.cols) return false;
+      const cell = level.grid[r][c];
+      if (isDrone ? isCellSolidDrone(cell) : isCellSolidGround(cell)) return false;
+    }
+  }
+  return true;
+}
+
+// Pathfinding BFS ligero en cuadrícula para que los enemigos rodeen muros y crucen puertas sin encallarse
+export function findNextGridStep(level, sx, sy, tx, ty, isDrone = false, maxNodes = 260) {
+  const sc = Math.floor(sx / TILE_SIZE);
+  const sr = Math.floor(sy / TILE_SIZE);
+  const tc = Math.floor(tx / TILE_SIZE);
+  const tr = Math.floor(ty / TILE_SIZE);
+
+  if (sc === tc && sr === tr) return { x: tx, y: ty };
+  const cols = level.cols;
+  const rows = level.rows;
+  if (sr < 0 || sr >= rows || sc < 0 || sc >= cols) return null;
+
+  const startKey = sr * cols + sc;
+  const targetKey = tr * cols + tc;
+  const firstStep = new Int32Array(rows * cols).fill(-1);
+  const visited = new Uint8Array(rows * cols);
+  visited[startKey] = 1;
+
+  const queue = [startKey];
+  let head = 0;
+  let bestKey = startKey;
+  let bestDist = Infinity;
+
+  const dirs = [
+    [-1, 0], [1, 0], [0, -1], [0, 1],
+    [-1, -1], [-1, 1], [1, -1], [1, 1],
+  ];
+
+  while (head < queue.length && head < maxNodes) {
+    const curr = queue[head++];
+    if (curr === targetKey) {
+      bestKey = curr;
+      break;
+    }
+    const cr = Math.floor(curr / cols);
+    const cc = curr % cols;
+    const dToTarget = Math.abs(cc - tc) + Math.abs(cr - tr);
+    if (curr !== startKey && dToTarget < bestDist) {
+      bestDist = dToTarget;
+      bestKey = curr;
+    }
+
+    for (const [dr, dc] of dirs) {
+      const nr = cr + dr;
+      const nc = cc + dc;
+      if (nr <= 0 || nr >= rows - 1 || nc <= 0 || nc >= cols - 1) continue;
+      const nKey = nr * cols + nc;
+      if (visited[nKey]) continue;
+
+      const cell = level.grid[nr][nc];
+      if (isDrone ? isCellSolidDrone(cell) : isCellSolidGround(cell)) continue;
+      // En diagonales, evitar cortar esquinas de muros sólidos
+      if (dr !== 0 && dc !== 0) {
+        const cA = level.grid[cr + dr][cc];
+        const cB = level.grid[cr][cc + dc];
+        if (
+          (isDrone ? isCellSolidDrone(cA) : isCellSolidGround(cA)) ||
+          (isDrone ? isCellSolidDrone(cB) : isCellSolidGround(cB))
+        ) {
+          continue;
+        }
+      }
+
+      visited[nKey] = 1;
+      firstStep[nKey] = curr === startKey ? nKey : firstStep[curr];
+      queue.push(nKey);
+    }
+  }
+
+  const stepKey = firstStep[bestKey];
+  if (stepKey === -1 || stepKey === undefined) return null;
+  const stepR = Math.floor(stepKey / cols);
+  const stepC = stepKey % cols;
+  return {
+    x: (stepC + 0.5) * TILE_SIZE,
+    y: (stepR + 0.5) * TILE_SIZE,
+  };
 }

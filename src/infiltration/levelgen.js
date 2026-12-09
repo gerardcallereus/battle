@@ -5,10 +5,12 @@ import {
   ENEMY_KIND,
   FLOOR_CELLS,
   LOOT_TYPES,
+  PROP_TYPES,
   TILE_SIZE,
 } from './config.js';
+import { computeBestOpenDirection, isWalkSegmentClear } from './los.js';
 
-// Generador procedural de Castells Laberíntics amb 7 Biomes, Habitacions, Passadissos, Mobiliari i 5 Càmeres
+// Generador procedural de Castillos Laberínticos con IA de posicionamiento inteligente y pocos armarios
 
 export function mulberry32(seed) {
   let a = seed >>> 0;
@@ -21,9 +23,9 @@ export function mulberry32(seed) {
 }
 
 const COLS = 40;
-const SECTOR_H = 14; // 1 fila mur divisor + 13 files de laberint d'habitacions i passadissos
-const START_H = 8;   // Pati exterior d'incursió del bioma
-const SANCTUM_H = 11;// Gran fortalesa final del Nucli de l'Àguila
+const SECTOR_H = 14;
+const START_H = 8;
+const SANCTUM_H = 11;
 
 const ROOM_THEMES = ['OFFICE', 'LIBRARY', 'BARRACKS', 'RADIO_LAB', 'GARDEN', 'MESS_HALL', 'ARMORY'];
 
@@ -42,7 +44,6 @@ export function generateLevel(depth, seed) {
     return entries[entries.length - 1][0];
   };
 
-  // Bioma diferent a cada incursió (rotació determinista barrejada per llavor)
   const biomeIdx = ((seed % BIOMES.length) + (depth - 1)) % BIOMES.length;
   const biome = BIOMES[biomeIdx];
 
@@ -62,6 +63,7 @@ export function generateLevel(depth, seed) {
   const hpGrid = Array.from({ length: rows }, () => new Float32Array(cols));
   const keepClear = Array.from({ length: rows }, () => new Uint8Array(cols));
 
+  const levelPreview = { cols, rows, grid, smokes: [] };
   const tc = (c, r) => ({ x: (c + 0.5) * TILE_SIZE, y: (r + 0.5) * TILE_SIZE });
 
   const setCell = (r, c, cell, under = null) => {
@@ -94,7 +96,6 @@ export function generateLevel(depth, seed) {
     }
   };
 
-  // 1. Inicialitzar tot el castell com a massa de mur sòlid (per esculpir el laberint!)
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       floorUnder[r][c] = r > startTop ? CELL.GRASS : CELL.STONE_FLOOR;
@@ -102,17 +103,15 @@ export function generateLevel(depth, seed) {
     }
   }
 
-  // 2. Esculpir Pati Exterior del Bioma (Zona d'Infiltració Sud)
+  // Pati exterior del bioma
   carveRect(startTop + 1, 1, rows - 2, cols - 2, CELL.GRASS);
-  // Camí d'accés cap a la porta del castell
   const entryGateCol = ri(15, 23);
   carveRect(startTop + 1, entryGateCol - 1, rows - 2, entryGateCol + 2, CELL.STONE_FLOOR);
   setCell(startTop, entryGateCol, CELL.DOOR_OPEN, CELL.STONE_FLOOR);
   setCell(startTop, entryGateCol + 1, CELL.DOOR_OPEN, CELL.STONE_FLOOR);
   markClear(startTop - 2, startTop + 2, entryGateCol - 1, entryGateCol + 2);
 
-  // Vegetació i roques exteriors del bioma
-  for (let i = 0; i < 18; i++) {
+  for (let i = 0; i < 16; i++) {
     const r = ri(startTop + 1, rows - 2);
     const c = ri(2, cols - 3);
     if (Math.abs(c - entryGateCol) <= 3 && r >= rows - 5) continue;
@@ -127,30 +126,25 @@ export function generateLevel(depth, seed) {
     }
   }
 
-  // 3. Planificar portes entre sectors (de Sud k=0 cap a Nord k=numSectors-1)
   const doors = [];
   const sectorDoorCol = new Array(numSectors);
   for (let k = 0; k < numSectors; k++) {
-    // Alternar posicions de portes a esquerra/centre/dreta per forçar recorregut laberíntic
     const band = (k + ri(0, 1)) % 3;
-    const dc = band === 0 ? ri(5, 12) : band === 1 ? ri(16, 22) : ri(26, 33);
-    sectorDoorCol[k] = dc;
+    sectorDoorCol[k] = band === 0 ? ri(5, 12) : band === 1 ? ri(16, 22) : ri(26, 33);
   }
 
-  const rooms = []; // { sector, theme, r0, c0, r1, c1, secret }
-  const hRails = []; // candidats per a CAM_RAIL_H
-  const vRails = []; // candidats per a CAM_RAIL_V
-  const intersections = []; // candidats per a CAM_360 / CAM_ROT360
+  const rooms = [];
+  const hRails = [];
+  const vRails = [];
+  const intersections = [];
 
-  // 4. Esculpir LABERINT de Passadissos i Habitacions a cada Sector
   for (let k = 0; k < numSectors; k++) {
     const wallR = sectorTop[k];
     const ra = wallR + 1;
-    const rb = wallR + SECTOR_H - 1; // 13 files útils (ra..rb)
+    const rb = wallR + SECTOR_H - 1;
     const inCol = k === 0 ? entryGateCol : sectorDoorCol[k - 1];
     const outCol = sectorDoorCol[k];
 
-    // Col·locar la porta blindada de sortida al mur nord d'aquest sector (wallR)
     setCell(wallR, outCol, CELL.DOOR, CELL.STONE_FLOOR);
     setCell(wallR, outCol + 1, CELL.DOOR, CELL.STONE_FLOOR);
     markClear(wallR - 2, wallR + 2, outCol - 1, outCol + 2);
@@ -162,46 +156,38 @@ export function generateLevel(depth, seed) {
       y: (wallR + 0.5) * TILE_SIZE,
     });
 
-    // Drecera secreta de maó al mur divisor entre sectors
-    let breachCol = outCol > 20 ? ri(4, 11) : ri(27, 34);
+    const breachCol = outCol > 20 ? ri(4, 11) : ri(27, 34);
     setCell(wallR, breachCol, CELL.BRICK, CELL.STONE_FLOOR);
     setCell(wallR, breachCol + 1, CELL.BRICK, CELL.STONE_FLOOR);
     hpGrid[wallR][breachCol] = 150;
     hpGrid[wallR][breachCol + 1] = 150;
 
-    // --- XARXA DE PASSADISSOS ( Amplada 2 tiles ) ---
-    const southHallR = rb - 1;     // Galeria sud (2 files: rb-1, rb)
-    const midHallR = ra + 5;       // Passadís transversal central (ra+5, ra+6)
-    const northHallR = ra;         // Galeria nord (ra, ra+1)
+    const southHallR = rb - 1;
+    const midHallR = ra + 5;
+    const northHallR = ra;
 
-    // Vestíbul d'entrada sud i sortida nord
     carveRect(rb - 1, Math.max(2, inCol - 1), rb, Math.min(cols - 3, inCol + 2), CELL.STONE_FLOOR);
     carveRect(ra, Math.max(2, outCol - 1), ra + 1, Math.min(cols - 3, outCol + 2), CELL.STONE_FLOOR);
-    // Connectar també sota i sobre la bretxa de maó perquè porti a un passadís real!
     carveRect(ra, breachCol, ra + 2, breachCol + 1, CELL.STONE_FLOOR);
 
-    // Tres corredors verticals serpentejants ( Oest, Centre, Est ) per crear múltiples rutes i flanquejos
     const vColW = ri(4, 9);
     const vColM = ri(17, 21);
     const vColE = ri(29, 34);
     const vCols = [vColW, vColM, vColE];
 
-    // Connectar inCol amb la galeria sud fins a almenys 2 corredors verticals
-    const minSouthC = Math.min(inCol, vColW);
-    const maxSouthC = Math.max(inCol + 1, vColE + 1);
-    carveRect(southHallR, minSouthC, southHallR + 1, maxSouthC, CELL.STONE_FLOOR);
-
-    // Passadís central transversal (amb un tram de maó destructible opcional en un dels braços)
+    carveRect(southHallR, Math.min(inCol, vColW), southHallR + 1, Math.max(inCol + 1, vColE + 1), CELL.STONE_FLOOR);
     carveRect(midHallR, vColW, midHallR + 1, vColE + 1, CELL.STONE_FLOOR);
     hRails.push({ sector: k, r: midHallR, c0: vColW + 1, c1: vColM - 1 });
     hRails.push({ sector: k, r: midHallR, c0: vColM + 2, c1: vColE - 1 });
 
-    // Galeria nord connectant els corredors verticals amb outCol
-    const minNorthC = Math.min(outCol, vColW, breachCol);
-    const maxNorthC = Math.max(outCol + 1, vColE + 1, breachCol + 1);
-    carveRect(northHallR, minNorthC, northHallR + 1, maxNorthC, CELL.STONE_FLOOR);
+    carveRect(
+      northHallR,
+      Math.min(outCol, vColW, breachCol),
+      northHallR + 1,
+      Math.max(outCol + 1, vColE + 1, breachCol + 1),
+      CELL.STONE_FLOOR
+    );
 
-    // Esculpir els 3 corredors verticals (un d'ells pot tenir una paret de maó de drecera)
     const brickBlockedIdx = ri(0, 2);
     vCols.forEach((vc, idx) => {
       carveRect(ra, vc, rb, vc + 1, CELL.STONE_FLOOR);
@@ -214,21 +200,17 @@ export function generateLevel(depth, seed) {
       }
     });
 
-    // Si hi havia bretxa al mur sud d'aquest sector (del sector k-1), assegurar que desemboca en passadís
     for (let c = 2; c < cols - 2; c++) {
       if (rHasDoorOrBrick(grid, rb + 1, c)) {
         carveRect(southHallR, c, rb, c, CELL.STONE_FLOOR);
       }
     }
 
-    // --- ESCULPIR HABITACIONS TEMÀTIQUES ALS QUADRANTS DEL LABERINT ---
-    // 4 quadrants naturals entre [vColW+2 .. vColM-1] i [vColM+2 .. vColE-1], banda Nord [ra+2..midHallR-1] i Sud [midHallR+2..southHallR-1]
     const quadrants = [
       { r0: ra + 2, r1: midHallR - 1, c0: vColW + 3, c1: vColM - 2, doorDir: 'S' },
       { r0: ra + 2, r1: midHallR - 1, c0: vColM + 3, c1: vColE - 2, doorDir: 'S' },
       { r0: midHallR + 2, r1: southHallR - 1, c0: vColW + 3, c1: vColM - 2, doorDir: 'N' },
       { r0: midHallR + 2, r1: southHallR - 1, c0: vColM + 3, c1: vColE - 2, doorDir: 'N' },
-      // Cambres laterals exteriors (Oest i Est dels corredors)
       { r0: ra + 3, r1: southHallR - 2, c0: 2, c1: vColW - 2, doorDir: 'E' },
       { r0: ra + 3, r1: southHallR - 2, c0: vColE + 3, c1: cols - 3, doorDir: 'W' },
     ];
@@ -239,7 +221,7 @@ export function generateLevel(depth, seed) {
       const w = q.c1 - q.c0 + 1;
       if (h < 3 || w < 4) continue;
 
-      const isSecret = !secretAssigned && w >= 4 && chance(0.45);
+      const isSecret = !secretAssigned && w >= 4 && chance(0.42);
       if (isSecret) secretAssigned = true;
 
       const theme = isSecret ? 'ARMORY' : pick(ROOM_THEMES);
@@ -250,7 +232,6 @@ export function generateLevel(depth, seed) {
 
       carveRect(q.r0, q.c0, q.r1, q.c1, floorType);
 
-      // Connectar l'habitació al passadís adjacent amb una porta (oberta o tapada amb maó si és cambra secreta!)
       const doorMat = isSecret ? CELL.BRICK : CELL.CASTLE_FLOOR;
       if (q.doorDir === 'S') {
         const dc = ri(q.c0 + 1, Math.max(q.c0 + 1, q.c1 - 1));
@@ -272,7 +253,6 @@ export function generateLevel(depth, seed) {
         markClear(dr, dr, q.c0 - 2, q.c0);
       }
 
-      // Segona porta lateral en habitacions grans per fer-les més connectades i tàctiques
       if (!isSecret && w >= 6 && chance(0.65)) {
         const dr = ri(q.r0 + 1, q.r1 - 1);
         if (q.c0 - 2 >= 1 && FLOOR_CELLS.has(grid[dr][q.c0 - 2])) {
@@ -286,30 +266,27 @@ export function generateLevel(depth, seed) {
     }
   }
 
-  // 5. Esculpir el SANCTUM FINAL DE L'ÀGUILA (files 1..SANCTUM_H)
+  // Sanctum final
   carveRect(1, 2, SANCTUM_H, cols - 3, CELL.CASTLE_FLOOR);
-  // Connectar porta i bretxa de l'últim sector (sectorTop[numSectors-1]) amb el Sanctum
   const topWallR = sectorTop[numSectors - 1];
   for (let c = 2; c < cols - 2; c++) {
     if (rHasDoorOrBrick(grid, topWallR, c)) {
       carveRect(SANCTUM_H - 1, c, SANCTUM_H, c, CELL.CASTLE_FLOOR);
     }
   }
-  // Catifa d'honor fins al Nucli de l'Àguila
   const coreC = 19;
   const coreR = 3;
   carveRect(2, coreC - 2, SANCTUM_H, coreC + 3, CELL.RED_CARPET);
 
-  // Sales laterals de guàrdia dins del Sanctum amb passadissos i columnes
   for (let r = 2; r <= 8; r++) {
     setCell(r, 10, r === 5 || r === 6 ? CELL.CASTLE_FLOOR : CELL.STEEL);
     setCell(r, 29, r === 5 || r === 6 ? CELL.CASTLE_FLOOR : CELL.STEEL);
   }
-  // Mur protector interior del Nucli amb entrades i flancs de maó
   for (let r = 2; r <= 6; r++) {
     for (let c = coreC - 2; c <= coreC + 3; c++) {
-      const edge = r === 2 || r === 6 || c === coreC - 2 || c === coreC + 3;
-      if (edge) setCell(r, c, CELL.BRICK, CELL.RED_CARPET);
+      if (r === 2 || r === 6 || c === coreC - 2 || c === coreC + 3) {
+        setCell(r, c, CELL.BRICK, CELL.RED_CARPET);
+      }
     }
   }
   carveFloor(6, coreC, CELL.RED_CARPET);
@@ -319,7 +296,7 @@ export function generateLevel(depth, seed) {
   }
   for (const c of [13, 14, 15, 24, 25, 26]) setCell(8, c, CELL.LOW_COVER, CELL.CASTLE_FLOOR);
 
-  // ==================== 6. MOBILIARI, DECORACIÓ, COFRES I INTERRUPTORS ====================
+  // ==================== MOBILIARIO (CON MUY POCOS ARMARIOS!) ====================
   const isFreeFloor = (r, c) =>
     r > 0 && r < rows - 1 && c > 0 && c < cols - 1 && FLOOR_CELLS.has(grid[r][c]);
 
@@ -327,12 +304,20 @@ export function generateLevel(depth, seed) {
   const reserve = (r, c) => taken.add(r * cols + c);
   const isTaken = (r, c) => taken.has(r * cols + c);
 
+  // LÍMITE ESTRICTO DE ARMARIOS PARA ESCONDERSE: máximo 1 o 2 en todo el castillo!
+  const maxWardrobes = Math.max(1, Math.ceil(numSectors * 0.5));
+  let wardrobesPlaced = 0;
+
   const props = [];
   let propSeq = 1;
   const addProp = (type, c, r, sector = 0, allowClear = false) => {
+    if (type === 'WARDROBE') {
+      if (wardrobesPlaced >= maxWardrobes) return false;
+    }
     if (!isFreeFloor(r, c) || isTaken(r, c)) return false;
     if (!allowClear && keepClear[r][c]) return false;
     reserve(r, c);
+    if (type === 'WARDROBE') wardrobesPlaced++;
     const p = tc(c, r);
     props.push({
       id: `pr_${propSeq++}`,
@@ -367,13 +352,11 @@ export function generateLevel(depth, seed) {
     return true;
   };
 
-  // Amoblar cada habitació segons la seva temàtica!
   for (const rm of rooms) {
     const midR = Math.floor((rm.r0 + rm.r1) / 2);
     const midC = Math.floor((rm.c0 + rm.c1) / 2);
 
     if (rm.secret) {
-      // Cambra secreta: Relíquia d'Habilitat + Armari d'Arma!
       addLoot(midC, midR, 'CHEST_SKILL');
       const weaponLockers = Object.keys(LOOT_TYPES).filter(
         (k) => LOOT_TYPES[k].kind === 'locker' && LOOT_TYPES[k].minDepth <= depth + 1
@@ -386,13 +369,12 @@ export function generateLevel(depth, seed) {
     switch (rm.theme) {
       case 'OFFICE':
         addProp('DESK', midC, midR, rm.sector);
-        addProp('WARDROBE', rm.c0, rm.r0, rm.sector);
         addProp('PLANT', rm.c1, rm.r0, rm.sector);
+        if (chance(0.22)) addProp('WARDROBE', rm.c0, rm.r0, rm.sector);
         if (chance(0.55)) addLoot(rm.c1, rm.r1);
         break;
 
       case 'LIBRARY':
-        // Files de prestatgeries de llibres formant passadissos interns
         for (let c = rm.c0 + 1; c <= rm.c1 - 1; c += 2) {
           if (!keepClear[midR][c] && isFreeFloor(midR, c)) {
             setCell(midR, c, CELL.BOOKSHELF, CELL.CASTLE_FLOOR);
@@ -407,7 +389,7 @@ export function generateLevel(depth, seed) {
       case 'BARRACKS':
         addProp('BUNK', rm.c0, rm.r0, rm.sector);
         if (rm.c0 + 2 <= rm.c1) addProp('BUNK', rm.c0 + 2, rm.r0, rm.sector);
-        addProp('WARDROBE', rm.c1, rm.r0, rm.sector);
+        if (chance(0.35)) addProp('WARDROBE', rm.c1, rm.r0, rm.sector);
         addProp('TABLE', midC, rm.r1, rm.sector);
         if (chance(0.6)) addLoot(rm.c0, rm.r1);
         break;
@@ -441,12 +423,11 @@ export function generateLevel(depth, seed) {
           setCell(rm.r0, rm.c1, CELL.CRATE, CELL.CASTLE_FLOOR);
           reserve(rm.r0, rm.c1);
         }
-        if (chance(0.5)) addLoot(rm.c0, rm.r1, 'CHEST_MEDKIT');
+        if (chance(0.5)) addLoot(rm.c0, rm.r1, 'CHEST_MEDPEN');
         break;
 
       case 'ARMORY':
         addLoot(midC, midR);
-        addProp('WARDROBE', rm.c0, rm.r0, rm.sector);
         if (isFreeFloor(rm.r1, rm.c1) && !keepClear[rm.r1][rm.c1]) {
           setCell(rm.r1, rm.c1, CELL.BARREL, CELL.CASTLE_FLOOR);
           reserve(rm.r1, rm.c1);
@@ -455,13 +436,11 @@ export function generateLevel(depth, seed) {
     }
   }
 
-  // Decoració i mobiliari tàctic addicional als passadissos de cada sector (plantes, taquilles per amagar-se, quadres elèctrics, barrils)
   const switches = [];
   for (let k = 0; k < numSectors; k++) {
     const ra = sectorTop[k] + 1;
     const rb = sectorTop[k] + SECTOR_H - 1;
 
-    // 1 Interruptor de porta per sector (dins d'una habitació o racó del laberint)
     const sectorRooms = rooms.filter((rm) => rm.sector === k && !rm.secret);
     let swPlaced = false;
     if (sectorRooms.length > 0) {
@@ -490,65 +469,104 @@ export function generateLevel(depth, seed) {
       }
     }
 
-    // Quadre elèctric garantit al sector per poder apagar les càmeres
     for (let tries = 0; tries < 40; tries++) {
-      const r = ri(ra + 1, rb - 1);
-      const c = ri(2, cols - 3);
-      if (addProp('BREAKER', c, r, k)) break;
+      if (addProp('BREAKER', ri(2, cols - 3), ri(ra + 1, rb - 1), k)) break;
     }
 
-    // Armari de passadís per amagar-se + plantes decoratives + cobertures
-    for (let i = 0; i < 6; i++) {
+    // Decoración de pasillos (SIN llenar de armarios: solo plantas, estatuas, escritorios y barriles)
+    for (let i = 0; i < 5; i++) {
       const r = ri(ra + 1, rb - 1);
       const c = ri(2, cols - 3);
       if (!isFreeFloor(r, c) || isTaken(r, c) || keepClear[r][c]) continue;
-      // No tapar un corredor estret de 2 si deixaria només 0 de pas; les plantes i armaris no bloquegen el pas!
+      // Solo colocar objetos sólidos (STATUE/BARREL) si tiene espacio alrededor para no tapar pasillos de 2
+      const openNeighbors =
+        (isFreeFloor(r - 1, c) ? 1 : 0) +
+        (isFreeFloor(r + 1, c) ? 1 : 0) +
+        (isFreeFloor(r, c - 1) ? 1 : 0) +
+        (isFreeFloor(r, c + 1) ? 1 : 0);
       const roll = rng();
-      if (roll < 0.38) addProp('PLANT', c, r, k);
-      else if (roll < 0.65) addProp('WARDROBE', c, r, k);
-      else if (roll < 0.82) addProp('STATUE', c, r, k);
-      else {
+      if (roll < 0.55) {
+        addProp('PLANT', c, r, k);
+      } else if (openNeighbors >= 4 && roll < 0.8) {
+        addProp('STATUE', c, r, k);
+      } else if (openNeighbors >= 4) {
         setCell(r, c, CELL.BARREL, floorUnder[r][c]);
         reserve(r, c);
       }
     }
   }
 
-  // Subministraments garantits al pati d'inici (incloent una Càpsula d'Habilitat per provar-les de seguida!) i al Sanctum
   const spawnRow = rows - 3;
   markClear(spawnRow - 1, rows - 2, entryGateCol - 3, entryGateCol + 4);
-  addLoot(Math.max(3, entryGateCol - 4), spawnRow, depth === 1 ? 'CHEST_ORDNANCE' : null);
+  addLoot(Math.max(3, entryGateCol - 4), spawnRow, depth === 1 ? 'CHEST_DUCK' : null);
   addLoot(Math.min(cols - 4, entryGateCol + 5), spawnRow, 'CHEST_SKILL');
-  addLoot(5, 4, 'CHEST_MEDKIT');
+  addLoot(5, 4, 'CHEST_MEDPEN');
   addLoot(cols - 6, 4, 'CHEST_SKILL');
   addProp('RADIO', 6, 7, numSectors);
-  addProp('WARDROBE', cols - 7, 7, numSectors);
 
-  // ==================== 7. CÀMERES DE 5 TIPUS I ENEMICS ====================
+  // ==================== POSICIONAMIENTO INTELIGENTE DE CÁMARAS Y ENEMIGOS ====================
   const enemies = [];
   const pool = Object.entries(ENEMY_DEFS)
     .filter(([, d]) => d.weight > 0 && d.minDepth <= depth)
     .map(([k, d]) => [k, d.weight]);
 
-  const findFreeSpot = (ra, rb, cMin = 2, cMax = cols - 3) => {
-    for (let tries = 0; tries < 90; tries++) {
+  const blocksPropAt = (c, r) =>
+    props.some((p) => p.c === c && p.r === r && PROP_TYPES[p.type]?.blocksMove);
+
+  const findSmartSpot = (ra, rb, minOpenViewPx = 72, cMin = 2, cMax = cols - 3) => {
+    let fallback = null;
+    for (let tries = 0; tries < 95; tries++) {
       const r = ri(ra, rb);
       const c = ri(cMin, cMax);
-      if (!isFreeFloor(r, c) || isTaken(r, c) || keepClear[r][c]) continue;
-      // Evitar cel·les amb prop que bloqueja
-      if (props.some((p) => p.c === c && p.r === r && p.type !== 'PLANT')) continue;
-      reserve(r, c);
-      return { r, c };
+      if (!isFreeFloor(r, c) || isTaken(r, c) || keepClear[r][c] || blocksPropAt(c, r)) continue;
+      const pos = tc(c, r);
+      const openInfo = computeBestOpenDirection(levelPreview, pos.x, pos.y, 210);
+      if (!fallback || openInfo.dist > fallback.openInfo.dist) {
+        fallback = { r, c, pos, openInfo };
+      }
+      if (openInfo.dist >= minOpenViewPx) {
+        reserve(r, c);
+        return { r, c, pos, openInfo };
+      }
+    }
+    if (fallback) {
+      reserve(fallback.r, fallback.c);
+      return fallback;
     }
     return null;
   };
 
-  const buildPatrolRoute = (ra, rb, startPos) => {
+  // Genera una ruta de patrulla conectada SIN paredes en medio para que nunca se encallen!
+  const buildConnectedPatrolRoute = (ra, rb, startPos, isDrone = false) => {
     const wps = [startPos];
-    for (let i = 0; i < 4; i++) {
-      const r = ri(ra, rb);
-      const c = ri(2, cols - 3);
-      if (isFreeFloor(r, c)) wps.push(tc(c, r));
+    let curr = startPos;
+    for (let leg = 0; leg < 4; leg++) {
+      let bestNext = null;
+      let bestDist = 0;
+      for (let tries = 0; tries < 30; tries++) {
+        const r = ri(ra, rb);
+        const c = ri(2, cols - 3);
+        if (!isFreeFloor(r, c) || blocksPropAt(c, r)) continue;
+        const cand = tc(c, r);
+        const d = Math.hypot(cand.x - curr.x, cand.y - curr.y);
+        if (d < 48 || d > 280) continue;
+        if (isWalkSegmentClear(levelPreview, curr.x, curr.y, cand.x, cand.y, isDrone)) {
+          if (d > bestDist) {
+            bestDist = d;
+            bestNext = cand;
+          }
+        }
+      }
+      if (bestNext) {
+        wps.push(bestNext);
+        curr = bestNext;
+      }
+    }
+    // Si tiene 3+ puntos, hacer ida y vuelta (ping-pong) para que cada tramo esté 100% libre de muros!
+    if (wps.length >= 3) {
+      for (let i = wps.length - 2; i >= 1; i--) {
+        wps.push(wps[i]);
+      }
     }
     return wps;
   };
@@ -556,35 +574,44 @@ export function generateLevel(depth, seed) {
   const spawnEnemy = (kind, sector, ra, rb, extra = {}) => {
     const def = ENEMY_DEFS[kind];
     let pos = extra.pos;
+    let openInfo = null;
+
     if (!pos) {
-      const cell = findFreeSpot(ra, rb, extra.cMin, extra.cMax);
-      if (!cell) return;
-      pos = tc(cell.c, cell.r);
+      const minOpen = def.stationary || kind === ENEMY_KIND.SNIPER ? 115 : 70;
+      const spot = findSmartSpot(ra, rb, minOpen, extra.cMin, extra.cMax);
+      if (!spot) return;
+      pos = spot.pos;
+      openInfo = spot.openInfo;
+    } else {
+      openInfo = computeBestOpenDirection(levelPreview, pos.x, pos.y, 210);
     }
+
     const base = {
       kind,
       sector,
       x: pos.x,
       y: pos.y,
-      baseAngle: extra.baseAngle ?? Math.PI / 2 + (rng() - 0.5) * 1.2,
-      sweepArc: extra.sweepArc ?? 0.58 + rng() * 0.35,
-      sweepSpeed: extra.sweepSpeed ?? 0.015 + rng() * 0.01,
+      baseAngle: extra.baseAngle ?? openInfo.angle,
+      sweepArc: extra.sweepArc ?? openInfo.sweepArc,
+      sweepSpeed: extra.sweepSpeed ?? 0.014 + rng() * 0.009,
       fov: def.fov,
       viewRange: def.viewRange,
     };
     if (!def.stationary) {
-      base.waypoints = buildPatrolRoute(ra, rb, pos);
+      base.waypoints = buildConnectedPatrolRoute(ra, rb, pos, kind === ENEMY_KIND.DRONE);
+      if (base.waypoints.length >= 2) {
+        base.baseAngle = Math.atan2(base.waypoints[1].y - pos.y, base.waypoints[1].x - pos.x);
+      }
     }
     enemies.push({ ...base, ...extra, pos: undefined });
   };
 
-  // Col·locar varietat dels 5 tipus de càmeres a cada sector!
   for (let k = 0; k < numSectors; k++) {
     const ra = sectorTop[k] + 1;
     const rbAll = sectorTop[k] + SECTOR_H - 1;
-    const rb = rbAll - 2; // Deixar respirar l'entrada immediata
+    const rb = rbAll - 2;
 
-    // 1) Càmera Dom 360° o Rotatòria 360° en una intersecció del sector
+    // 1) Cámara Domo 360° o Faro 360° en intersección abierta
     const secInter = intersections.filter((it) => it.sector === k);
     if (secInter.length > 0) {
       const it = pick(secInter);
@@ -595,92 +622,108 @@ export function generateLevel(depth, seed) {
       });
     }
 
-    // 2) Càmera sobre Rail Horitzontal (↔️) al passadís transversal
+    // 2) Cámara Raíl Horizontal: elige mirar Norte o Sur según dónde haya más espacio libre!
     const secHRails = hRails.filter((hr) => hr.sector === k && hr.c1 - hr.c0 >= 4);
     if (secHRails.length > 0) {
       const hr = pick(secHRails);
       const x1 = (hr.c0 + 0.5) * TILE_SIZE;
       const x2 = (hr.c1 + 0.5) * TILE_SIZE;
-      const y = (hr.r + 0.5) * TILE_SIZE;
+      const mx = (x1 + x2) / 2;
+      const y = (hr.r + 1.0) * TILE_SIZE;
+      const dSouth = computeBestOpenDirection(levelPreview, mx, y + 6, 180);
+      const bestRailAngle =
+        Math.abs(Math.sin(dSouth.angle)) > 0.4 ? (Math.sin(dSouth.angle) > 0 ? Math.PI / 2 : -Math.PI / 2) : Math.PI / 2;
       spawnEnemy(ENEMY_KIND.CAM_RAIL_H, k, ra, rbAll, {
-        pos: { x: (x1 + x2) / 2, y },
+        pos: { x: mx, y },
         railMin: x1,
         railMax: x2,
-        railSpeed: 0.85 + rng() * 0.45,
-        baseAngle: chance(0.65) ? Math.PI / 2 : -Math.PI / 2,
+        railSpeed: 0.85 + rng() * 0.4,
+        baseAngle: bestRailAngle,
       });
     }
 
-    // 3) Càmera sobre Rail Vertical (↕️) en un dels corredors verticals
+    // 3) Cámara Raíl Vertical: mira hacia el lado más despejado del corredor!
     const secVRails = vRails.filter((vr) => vr.sector === k && vr.r1 - vr.r0 >= 5);
     if (secVRails.length > 0 && (depth >= 2 || chance(0.75))) {
       const vr = pick(secVRails);
       const y1 = (vr.r0 + 0.5) * TILE_SIZE;
       const y2 = (vr.r1 + 0.5) * TILE_SIZE;
-      const x = (vr.c + 0.5) * TILE_SIZE;
+      const my = (y1 + y2) / 2;
+      const x = (vr.c + 1.0) * TILE_SIZE;
+      const openDir = computeBestOpenDirection(levelPreview, x, my, 180);
       spawnEnemy(ENEMY_KIND.CAM_RAIL_V, k, ra, rbAll, {
-        pos: { x, y: (y1 + y2) / 2 },
+        pos: { x, y: my },
         railMin: y1,
         railMax: y2,
         railSpeed: 0.85 + rng() * 0.4,
-        baseAngle: vr.c < cols / 2 ? 0 : Math.PI,
+        baseAngle: openDir.angle,
       });
     }
 
-    // 4) Càmera clàssica de Con Oscil·lant en una habitació o cantonada
-    const spotCam = findFreeSpot(ra, rb);
-    if (spotCam) {
+    // 4) Cámara de Cono Oscilante orientada automáticamente al espacio más largo!
+    const camSpot = findSmartSpot(ra, rb, 125);
+    if (camSpot) {
       spawnEnemy(ENEMY_KIND.CAMERA, k, ra, rbAll, {
-        pos: tc(spotCam.c, spotCam.r),
-        baseAngle: Math.PI / 2 + (rng() - 0.5) * 1.4,
+        pos: camSpot.pos,
+        baseAngle: camSpot.openInfo.angle,
+        sweepArc: camSpot.openInfo.sweepArc,
       });
     }
 
-    // 5) Barrera làser en un corredor estret
-    if (chance(0.6)) {
+    // 5) Barrera láser en corredor vertical
+    if (chance(0.6) && secVRails.length > 0) {
       const vr = pick(secVRails);
-      if (vr) {
-        const lr = ri(ra + 2, rb - 2);
-        if (isFreeFloor(lr, vr.c) && isFreeFloor(lr, vr.c + 1) && !keepClear[lr][vr.c]) {
-          spawnEnemy(ENEMY_KIND.LASER, k, ra, rbAll, {
-            pos: { x: vr.c * TILE_SIZE + 3, y: (lr + 0.5) * TILE_SIZE },
-            x2: (vr.c + 2) * TILE_SIZE - 3,
-            y2: (lr + 0.5) * TILE_SIZE,
-          });
-        }
+      const lr = ri(ra + 2, rb - 2);
+      if (isFreeFloor(lr, vr.c) && isFreeFloor(lr, vr.c + 1) && !keepClear[lr][vr.c]) {
+        spawnEnemy(ENEMY_KIND.LASER, k, ra, rbAll, {
+          pos: { x: vr.c * TILE_SIZE + 3, y: (lr + 0.5) * TILE_SIZE },
+          x2: (vr.c + 2) * TILE_SIZE - 3,
+          y2: (lr + 0.5) * TILE_SIZE,
+        });
       }
     }
 
-    // Oficial amb targeta garantit o molt freqüent al sector
+    // Oficial + Guarnición diversa (con Médicos, Químicos, Tesla, Morteros, Cazadores, Ingenieros...)
     spawnEnemy(ENEMY_KIND.OFFICER, k, ra, rb);
 
-    // Guarnició variada de soldats, gossos, llançaflames, bazookas, franctiradors, torres...
-    const budget = Math.min(18, 4 + depth + k);
+    const budget = Math.min(19, 5 + depth + k);
     for (let i = 0; i < budget; i++) {
       const kind = weighted(pool);
       if (kind === ENEMY_KIND.DOG) {
         spawnEnemy(ENEMY_KIND.DOG, k, ra, rb);
-        if (chance(0.45)) spawnEnemy(ENEMY_KIND.DOG, k, ra, rb);
+        if (chance(0.4)) spawnEnemy(ENEMY_KIND.DOG, k, ra, rb);
       } else {
         spawnEnemy(kind, k, ra, rb);
       }
     }
   }
 
-  // Torre de guaita exterior vigilant la muralla d'entrada (sense tapar l'inici)
+  // Torre de vigilancia exterior mirando hacia el patio abierto
   if (entryGateCol > 10) {
     carveRect(startTop + 1, 3, startTop + 3, 5, CELL.STONE_FLOOR);
+    const twPos = tc(4, startTop + 2);
+    const twOpen = computeBestOpenDirection(levelPreview, twPos.x, twPos.y, 240);
     spawnEnemy(ENEMY_KIND.WATCHTOWER, -1, startTop + 1, startTop + 2, {
-      pos: tc(4, startTop + 2),
-      baseAngle: Math.PI * 0.25,
+      pos: twPos,
+      baseAngle: twOpen.angle,
       sweepArc: 0.65,
     });
   }
 
-  // Guarnició del Sanctum Final
+  // Sanctum Final
   const sS = numSectors;
-  spawnEnemy(ENEMY_KIND.TURRET, sS, 1, 9, { pos: tc(coreC - 5, 7), baseAngle: Math.PI / 2, sweepArc: 0.7 });
-  spawnEnemy(ENEMY_KIND.TURRET, sS, 1, 9, { pos: tc(coreC + 6, 7), baseAngle: Math.PI / 2, sweepArc: 0.7 });
+  const t1Pos = tc(coreC - 5, 7);
+  const t2Pos = tc(coreC + 6, 7);
+  spawnEnemy(ENEMY_KIND.TURRET, sS, 1, 9, {
+    pos: t1Pos,
+    baseAngle: computeBestOpenDirection(levelPreview, t1Pos.x, t1Pos.y, 200).angle,
+    sweepArc: 0.68,
+  });
+  spawnEnemy(ENEMY_KIND.TURRET, sS, 1, 9, {
+    pos: t2Pos,
+    baseAngle: computeBestOpenDirection(levelPreview, t2Pos.x, t2Pos.y, 200).angle,
+    sweepArc: 0.68,
+  });
   spawnEnemy(ENEMY_KIND.CAM_ROT360, sS, 1, 9, { pos: tc(12, 3), rotSpeed: 0.025 });
   spawnEnemy(ENEMY_KIND.CAM_360, sS, 1, 9, { pos: tc(27, 3) });
 
@@ -699,7 +742,7 @@ export function generateLevel(depth, seed) {
   };
 
   return {
-    name: `${biome.name} — Incursió ${depth}`,
+    name: `${biome.name} — Incursión ${depth}`,
     biome,
     biomeId: biome.id,
     depth,
@@ -722,6 +765,8 @@ export function generateLevel(depth, seed) {
     numSectors,
     mapRevealed: false,
     smokes: [],
+    gasClouds: [],
+    mortarStrikes: [],
     pickups: [],
   };
 }

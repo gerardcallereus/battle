@@ -1,23 +1,23 @@
 <!DOCTYPE html>
-<html lang="ca">
+<html lang="es">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>OPERACIÓ ÀGUILA DE FERRO — Laberints i Biomes Co-op</title>
-  <link rel="stylesheet" href="style.css?v=4" />
+  <title>OPERACIÓN ÁGUILA DE HIERRO — Infiltración Táctica Co-op</title>
+  <link rel="stylesheet" href="style.css?v=5" />
   <script src="./vendor/peerjs.min.js"></script>
 </head>
 <body>
   <main class="shell">
-    <!-- Barra tàctica superior -->
+    <!-- Barra táctica superior -->
     <header class="top-hud">
       <div class="hud-group">
-        <div id="levelPill" class="level-pill" title="Bioma i incursió actual">🌲 N1 · Bosc Negre</div>
-        <div id="alertBadge" class="alert-pill hidden-state">🟢 OCULT (SIGIL)</div>
+        <div id="levelPill" class="level-pill" title="Bioma e incursión actual">🌲 N1 · Selva Negra</div>
+        <div id="alertBadge" class="alert-pill hidden-state">🟢 OCULTO (SIGILO)</div>
         <div id="roomHudPill" class="room-pill hidden" title="Sala multijugador activa">🌐 SALA: -----</div>
-        <div id="keycardPill" class="key-pill" title="Targetes d'accés d'oficials per obrir portes">🔑 <span id="cntKeys">0</span></div>
-        <div class="core-box" title="Integritat del Nucli de l'Àguila">
-          <span>🦅 NUCLI</span>
+        <div id="keycardPill" class="key-pill" title="Tarjetas de acceso de oficiales para abrir puertas">🔑 <span id="cntKeys">0</span></div>
+        <div class="core-box" title="Integridad del Núcleo del Águila">
+          <span>🦅 NÚCLEO</span>
           <div class="bar-track core-track">
             <div id="coreBar" class="bar-fill core-fill" style="width: 100%"></div>
           </div>
@@ -26,141 +26,130 @@
 
       <div class="hud-group vitals-group">
         <div class="vital-item">
-          <span>❤️ SALUT</span>
+          <span>❤️ SALUD</span>
           <div class="bar-track"><div id="hpBar" class="bar-fill hp-fill" style="width: 100%"></div></div>
         </div>
         <div class="vital-item">
-          <span>🛡️ ESCUT</span>
+          <span>🛡️ ESCUDO</span>
           <div class="bar-track"><div id="armorBar" class="bar-fill armor-fill" style="width: 25%"></div></div>
         </div>
         <div class="vital-item">
           <span>⚡ STAMINA</span>
           <div class="bar-track"><div id="stamBar" class="bar-fill stam-fill" style="width: 100%"></div></div>
         </div>
-        <div id="abilityStrip" class="ability-strip" title="Habilitats especials actives"></div>
+        <div id="abilityStrip" class="ability-strip" title="Habilidades especiales activas"></div>
       </div>
 
       <div class="hud-group loadout-group">
-        <div class="weapon-panel" title="1-8 / Tab per canviar d'arma">
-          <div id="weaponName" class="weapon-title">PISTOLA-S</div>
-          <div id="weaponAmmo" class="weapon-ammo">12 / 12</div>
+        <div class="weapon-panel" title="Pulsa Q para disparar o usar el slot activo (1-9, 0 para cambiar)">
+          <div id="weaponName" class="weapon-title">🔫 PISTOLA-S</div>
+          <div id="weaponAmmo" class="weapon-ammo">12 / 12 · [Q] USAR</div>
         </div>
-        <div class="gadget-strip" aria-label="Gadgets tàctics">
-          <button id="btnC4" class="gadget-chip active" type="button" title="Càrrega C4">
-            🧨 <span id="cntC4">3</span>
-          </button>
-          <button id="btnEMP" class="gadget-chip" type="button" title="Granada PEM">
-            ⚡ <span id="cntEMP">2</span>
-          </button>
-          <button id="btnFRAG" class="gadget-chip" type="button" title="Granada Frag">
-            💣 <span id="cntFRAG">2</span>
-          </button>
-          <button id="btnSMOKE" class="gadget-chip" type="button" title="Granada de Fum">
-            💨 <span id="cntSMOKE">2</span>
-          </button>
-        </div>
-        <button id="muteBtn" class="icon-btn" type="button" title="Silenciar / Activar so (N)">🔊</button>
+        <button id="muteBtn" class="icon-btn" type="button" title="Silenciar / Activar sonido (N)">🔊</button>
       </div>
     </header>
 
     <!-- Visor Pixel-Art Principal -->
     <div class="stage-frame">
-      <canvas id="gameCanvas" width="640" height="400" aria-label="Operació Àguila de Ferro"></canvas>
+      <canvas id="gameCanvas" width="640" height="400" aria-label="Operación Águila de Hierro"></canvas>
 
       <!-- Menú Principal + Multijugador Online P2P -->
       <section id="briefingModal" class="modal-card">
-        <div class="kicker">7 BIOMES · CASTELLS LABERÍNTICS · 100% TECLAT · 1–4 CO-OP</div>
-        <h1 class="title-main">OPERACIÓ <span>ÀGUILA DE FERRO</span></h1>
+        <div class="kicker">MIRA 360° WASD · DIÁLOGOS CÓMICOS · 21 CLASES ENEMIGAS · 1–4 CO-OP</div>
+        <h1 class="title-main">OPERACIÓN <span>ÁGUILA DE HIERRO</span></h1>
         <p class="desc">
-          Infiltra't en fortaleses laberíntiques a la <strong>Neu, Desert, Jungla, Bosc, Muntanyes i Trinxeres</strong>.
-          Esquiva <strong>5 tipus de càmeres</strong> (360°, rotatòries, rails ↔️/↕️ i con), amaga't en armaris,
-          saboteja ràdios i quadres elèctrics, desbloqueja <strong>10 habilitats especials</strong> i destrueix l'Àguila!
+          Infíltrate en castillos laberínticos en <strong>7 biomas</strong> con <strong>diálogos cómicos en vivo</strong>.
+          Muévete fluido con <strong>Flechas (↑↓←→)</strong>, controla la <strong>mira libre 360° con WASD</strong>,
+          dispara o usa cualquiera de tus <strong>10 ranuras de armas y objetos con Q</strong> y destruye el Águila.
         </p>
 
-        <!-- Vista inicial de selecció de mode -->
+        <!-- Vista inicial de selección de modo -->
         <div id="menuMainView">
           <div class="mp-box">
             <div class="mp-row">
-              <label for="inputNick" class="mp-label">Indicatiu:</label>
-              <input id="inputNick" class="mp-input nick-input" type="text" maxlength="12" placeholder="Ex: ALFA" value="ALFA" />
+              <label for="inputNick" class="mp-label">Indicativo:</label>
+              <input id="inputNick" class="mp-input nick-input" type="text" maxlength="12" placeholder="Ej: ALFA" value="ALFA" />
               <button id="createRoomBtn" class="mp-btn host-btn" type="button">🌐 CREAR SALA ONLINE</button>
             </div>
 
-            <div class="mp-divider"><span>o uneix-te a la sala d'un amic</span></div>
+            <div class="mp-divider"><span>o únete a la sala de un amigo</span></div>
 
             <div class="mp-row">
-              <input id="inputRoomCode" class="mp-input code-input" type="text" maxlength="8" placeholder="CODI SALA" />
-              <button id="joinRoomBtn" class="mp-btn join-btn" type="button">🔑 ENTRAR A LA SALA</button>
+              <input id="inputRoomCode" class="mp-input code-input" type="text" maxlength="8" placeholder="CÓDIGO SALA" />
+              <button id="joinRoomBtn" class="mp-btn join-btn" type="button">🔑 ENTRAR EN SALA</button>
             </div>
 
             <div id="netStatusMsg" class="net-status"></div>
           </div>
 
-          <button id="startSoloBtn" class="cta-btn secondary-cta" type="button">▶ INICIAR INCURSIÓ EN SOLITARI</button>
+          <button id="startSoloBtn" class="cta-btn secondary-cta" type="button">▶ INICIAR INCURSIÓN EN SOLITARIO</button>
         </div>
 
-        <!-- Sala d'espera (Lobby Online actiu) -->
+        <!-- Sala de espera (Lobby Online activo) -->
         <div id="lobbyView" class="lobby-box hidden">
           <div class="lobby-header">
             <div>
-              <div class="lobby-label">CODI DE LA SALA</div>
+              <div class="lobby-label">CÓDIGO DE LA SALA</div>
               <div id="lobbyCodeDisplay" class="lobby-code">-----</div>
             </div>
             <div class="lobby-share-btns">
-              <button id="copyCodeBtn" class="small-btn" type="button">📋 Copiar Codi</button>
-              <button id="copyLinkBtn" class="small-btn" type="button">🔗 Copiar Enllaç</button>
+              <button id="copyCodeBtn" class="small-btn" type="button">📋 Copiar Código</button>
+              <button id="copyLinkBtn" class="small-btn" type="button">🔗 Copiar Enlace</button>
             </div>
           </div>
 
-          <div class="roster-title">ESQUADRA CONNECTADA (<span id="rosterCount">1</span>/4)</div>
+          <div class="roster-title">ESCUADRA CONECTADA (<span id="rosterCount">1</span>/4)</div>
           <ul id="rosterList" class="roster-list"></ul>
 
           <div class="lobby-actions">
-            <button id="leaveLobbyBtn" class="small-btn leave-btn" type="button">✕ Sortir de la sala</button>
-            <button id="hostStartBtn" class="cta-btn" type="button">▶ INICIAR INCURSIÓ CO-OP</button>
-            <div id="clientWaitMsg" class="wait-msg hidden">⏳ Esperant que l'amfitrió iniciï la missió...</div>
+            <button id="leaveLobbyBtn" class="small-btn leave-btn" type="button">✕ Salir de la sala</button>
+            <button id="hostStartBtn" class="cta-btn" type="button">▶ INICIAR INCURSIÓN CO-OP</button>
+            <div id="clientWaitMsg" class="wait-msg hidden">⏳ Esperando a que el anfitrión inicie la misión...</div>
           </div>
         </div>
       </section>
 
       <!-- Pausa -->
       <section id="pauseModal" class="modal-card small-card hidden">
-        <h2 class="title-sub">MISSIÓ EN PAUSA</h2>
-        <p class="desc">Prem <kbd>P</kbd> o <kbd>Esc</kbd> per continuar.</p>
-        <button id="resumeBtn" class="cta-btn" type="button">REPRENDRE</button>
+        <h2 class="title-sub">MISIÓN EN PAUSA</h2>
+        <p class="desc">Pulsa <kbd>P</kbd> o <kbd>Esc</kbd> para continuar.</p>
+        <button id="resumeBtn" class="cta-btn" type="button">REANUDAR</button>
       </section>
 
-      <!-- Nivell Completat -> Següent Fortalesa -->
+      <!-- Nivel Completado -> Siguiente Fortaleza -->
       <section id="levelClearModal" class="modal-card victory-card hidden">
-        <div class="kicker">NUCLI DE L'ÀGUILA DESTRUÏT</div>
-        <h2 id="clearTitle" class="title-main">INCURSIÓ 1 <span>COMPLETADA!</span></h2>
-        <p id="clearNextBiome" class="desc">Preparant següent incursió...</p>
+        <div class="kicker">NÚCLEO DEL ÁGUILA DESTRUIDO</div>
+        <h2 id="clearTitle" class="title-main">¡INCURSIÓN 1 <span>COMPLETADA!</span></h2>
+        <p id="clearNextBiome" class="desc">Preparando siguiente incursión...</p>
         <div id="clearStats" class="stats-box"></div>
-        <button id="nextLevelBtn" class="cta-btn" type="button">▶ SEGÜENT FORTALESA</button>
+        <button id="nextLevelBtn" class="cta-btn" type="button">▶ SIGUIENTE FORTALEZA</button>
       </section>
 
       <!-- Derrota -->
       <section id="defeatModal" class="modal-card defeat-card hidden">
-        <div class="kicker">ESQUADRA ABATUDA</div>
-        <h2 class="title-main defeat-text">OPERACIÓ FINALITZADA</h2>
+        <div class="kicker">ESCUADRA ABATIDA</div>
+        <h2 class="title-main defeat-text">OPERACIÓN FINALIZADA</h2>
         <div id="defeatStats" class="stats-box"></div>
-        <button id="replayLoseBtn" class="cta-btn danger-btn" type="button">↻ NOVA CAMPANYA DES D'INCURSIÓ 1</button>
+        <button id="replayLoseBtn" class="cta-btn danger-btn" type="button">↻ NUEVA CAMPAÑA DESDE INCURSIÓN 1</button>
       </section>
     </div>
 
-    <!-- Barra inferior de controls 100% TECLAT (sense necessitat de ratolí!) -->
+    <!-- Cinturón táctico de 10 ranuras (teclas 1..9 y 0) para armas y objetos -->
+    <nav id="hotbarStrip" class="hotbar-strip" aria-label="Inventario táctico de 10 ranuras (teclas 1 a 0)"></nav>
+
+    <!-- Barra inferior de controles 100% teclado -->
     <footer class="controls-bar">
-      <span><kbd>WASD</kbd> Moure i girar</span>
-      <span><kbd>↑↓←→</kbd> Apuntar 8 dir</span>
-      <span><kbd>Z</kbd>/<kbd>J</kbd>/<kbd>Intro</kbd> Disparar</span>
-      <span><kbd>Espai</kbd>/<kbd>C</kbd> Dash</span>
-      <span><kbd>Shift</kbd> Córrer</span>
-      <span><kbd>G</kbd>/<kbd>X</kbd> Gadget (<kbd>Q</kbd> canviar)</span>
-      <span><kbd>1-8</kbd>/<kbd>Tab</kbd> Armes (<kbd>R</kbd> recarregar)</span>
-      <span><kbd>E</kbd> Mobiliari / Amagar-se / Cofre / Porta</span>
+      <span><kbd>↑↓←→</kbd> Mover fluido</span>
+      <span><kbd>WASD</kbd> Mira libre 360°</span>
+      <span><kbd>Q</kbd> Disparar / Usar slot</span>
+      <span><kbd>1-9</kbd>,<kbd>0</kbd> Armas y Objetos (10)</span>
+      <span><kbd>R</kbd> Recargar</span>
+      <span><kbd>E</kbd> Abrir / Entrar y Salir Armario</span>
+      <span><kbd>Espacio</kbd>/<kbd>C</kbd> Dash</span>
+      <span><kbd>Shift</kbd> Correr</span>
     </footer>
   </main>
 
-  <script type="module" src="src/main.js?v=4"></script>
+  <script type="module" src="src/main.js?v=5"></script>
 </body>
 </html>

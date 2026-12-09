@@ -38,7 +38,7 @@ export class InfiltrationRenderer {
       return c;
     };
 
-    // Sòl exterior del bioma (neu, sorra, jungla, bosc, roca, terra)
+    // Suelo exterior del bioma (nieve, arena, jungla, bosque, roca, tierra)
     atlas[CELL.GRASS] = make((g) => {
       g.fillStyle = pal.extA;
       g.fillRect(0, 0, 32, 32);
@@ -51,7 +51,7 @@ export class InfiltrationRenderer {
       g.fillRect(21, 24, 3, 2);
     });
 
-    // Passadissos del laberint
+    // Pasillos del laberinto
     atlas[CELL.STONE_FLOOR] = make((g) => {
       g.fillStyle = pal.corridorA;
       g.fillRect(0, 0, 32, 32);
@@ -66,7 +66,7 @@ export class InfiltrationRenderer {
       g.fillRect(10, 16, 2, 16);
     });
 
-    // Sòl d'habitacions interiors
+    // Suelo de salas interiores
     atlas[CELL.CASTLE_FLOOR] = make((g) => {
       g.fillStyle = pal.roomA;
       g.fillRect(0, 0, 32, 32);
@@ -77,7 +77,7 @@ export class InfiltrationRenderer {
       g.fillRect(18, 18, 12, 12);
     });
 
-    // Catifa cerimonial
+    // Alfombra ceremonial
     atlas[CELL.RED_CARPET] = make((g) => {
       g.fillStyle = pal.carpetMain;
       g.fillRect(0, 0, 32, 32);
@@ -86,7 +86,7 @@ export class InfiltrationRenderer {
       g.fillRect(28, 0, 2, 32);
     });
 
-    // Mur indestructible adaptat al bioma
+    // Muro indestructible adaptado al bioma
     atlas[CELL.STEEL] = make((g) => {
       g.fillStyle = pal.wallTop;
       g.fillRect(0, 0, 32, 24);
@@ -101,7 +101,7 @@ export class InfiltrationRenderer {
       g.fillRect(26, 17, 2, 2);
     });
 
-    // Mur destructible esquerdat
+    // Muro destructible agrietado
     atlas[CELL.BRICK] = make((g) => {
       g.fillStyle = pal.brickBase;
       g.fillRect(0, 0, 32, 25);
@@ -119,7 +119,7 @@ export class InfiltrationRenderer {
       g.fillRect(13, 15, 3, 4);
     });
 
-    // Prestatgeria de biblioteca
+    // Estantería de biblioteca
     atlas[CELL.BOOKSHELF] = make((g) => {
       g.fillStyle = '#451a03';
       g.fillRect(1, 1, 30, 29);
@@ -137,7 +137,7 @@ export class InfiltrationRenderer {
       }
     });
 
-    // Caixa de fusta
+    // Caja de madera
     atlas[CELL.CRATE] = make((g) => {
       g.fillStyle = '#78471e';
       g.fillRect(3, 2, 26, 26);
@@ -149,7 +149,7 @@ export class InfiltrationRenderer {
       for (let i = 0; i < 16; i += 2) g.fillRect(7 + i, 6 + i, 3, 2);
     });
 
-    // Sacs terrers
+    // Sacos terreros
     atlas[CELL.LOW_COVER] = make((g) => {
       g.fillStyle = '#57533b';
       g.fillRect(2, 7, 13, 8);
@@ -161,7 +161,7 @@ export class InfiltrationRenderer {
       g.fillRect(8, 16, 16, 6);
     });
 
-    // Runa
+    // Escombros
     atlas[CELL.RUBBLE] = make((g) => {
       g.fillStyle = pal.corridorA;
       g.fillRect(0, 0, 32, 32);
@@ -264,7 +264,7 @@ export class InfiltrationRenderer {
       }
     }
 
-    // Rails metàl·lics de les càmeres mòbils horitzontals i verticals
+    // Raíles metálicos de las cámaras móviles horizontales y verticales
     for (const e of engine.enemies) {
       if (e.kind === ENEMY_KIND.CAM_RAIL_H && typeof e.railMin === 'number') {
         ctx.strokeStyle = '#64748b';
@@ -291,15 +291,16 @@ export class InfiltrationRenderer {
 
     this._drawEagleCore(ctx, level.eagleCore, engine.frame);
 
-    // Mobiliari, decoració i objectes interactius (armaris, escriptoris, ràdios, plantes, estàtues...)
+    // Mobiliario, decoración y objetos interactivos
     for (const pr of level.props) {
       if (pr.hp <= 0) continue;
       if (pr.x < camX - 40 || pr.x > camX + VIEW_W + 40 || pr.y < camY - 40 || pr.y > camY + VIEW_H + 40) continue;
       const someoneHiding = engine.players.some((op) => op.hiddenInPropId === pr.id);
-      this._drawProp(ctx, pr, pr === engine.nearbyProp, someoneHiding, engine.frame);
+      const localHidingHere = Boolean(localPlayer && localPlayer.hiddenInPropId === pr.id);
+      this._drawProp(ctx, pr, pr === engine.nearbyProp || localHidingHere, someoneHiding, engine.frame);
     }
 
-    // Interruptors de porta
+    // Interruptores de puerta
     for (const sw of level.switches) {
       this._drawSwitch(ctx, sw, sw === engine.nearbySwitch, engine.frame);
     }
@@ -309,10 +310,10 @@ export class InfiltrationRenderer {
       ctx.font = 'bold 8px monospace';
       ctx.textAlign = 'center';
       ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
-      ctx.fillRect(d.x - 68, d.y - 24, 136, 13);
+      ctx.fillRect(d.x - 74, d.y - 24, 148, 13);
       ctx.fillStyle = engine.keycards > 0 ? '#22d3ee' : '#f87171';
       ctx.fillText(
-        engine.keycards > 0 ? '[E] OBRIR AMB TARGETA' : '🔒 NETEJA SECTOR O INTERRUPTOR',
+        engine.keycards > 0 ? '[E] ABRIR CON TARJETA' : '🔒 LIMPIA SECTOR O INTERRUPTOR',
         d.x,
         d.y - 15
       );
@@ -326,7 +327,14 @@ export class InfiltrationRenderer {
       this._drawPickup(ctx, pk, engine.frame);
     }
 
-    // Cons de visió i làsers
+    // Dianas de impacto inminente de Mortero
+    if (Array.isArray(level.mortarStrikes)) {
+      for (const ms of level.mortarStrikes) {
+        this._drawMortarStrike(ctx, ms, engine.frame);
+      }
+    }
+
+    // Conos de visión y láseres
     for (const e of engine.enemies) {
       if (e.kind === ENEMY_KIND.LASER) {
         this._drawLaserBarrier(ctx, e, engine.frame);
@@ -340,6 +348,13 @@ export class InfiltrationRenderer {
       ctx.beginPath();
       ctx.arc(ai.x, ai.y, 9, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    // Patitos de goma señuelo parlantes
+    if (Array.isArray(engine.decoys)) {
+      for (const d of engine.decoys) {
+        this._drawDecoyDuck(ctx, d, engine.frame);
+      }
     }
 
     for (const g of engine.thrownGadgets) {
@@ -364,11 +379,36 @@ export class InfiltrationRenderer {
       this._drawEnemy(ctx, e, engine.frame);
     }
 
-    // Vegetació del bioma que camufla
+    // Vegetación del bioma que camufla
     for (let r = r0; r <= r1; r++) {
       for (let c = c0; c <= c1; c++) {
         if (level.grid[r][c] === CELL.BUSH) {
           this._drawBushCanopy(ctx, c * TILE_SIZE, r * TILE_SIZE, biome);
+        }
+      }
+    }
+
+    // Nubes tóxicas del Soldado Químico
+    if (Array.isArray(level.gasClouds)) {
+      for (const gc of level.gasClouds) {
+        const fade = Math.min(1, (gc.life || 120) / 90);
+        const grad = ctx.createRadialGradient(gc.x, gc.y, 6, gc.x, gc.y, gc.r);
+        grad.addColorStop(0, `rgba(132, 204, 22, ${0.52 * fade})`);
+        grad.addColorStop(0.65, `rgba(77, 124, 15, ${0.38 * fade})`);
+        grad.addColorStop(1, 'rgba(54, 83, 20, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(gc.x, gc.y, gc.r, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Burbujas tóxicas animadas
+        ctx.fillStyle = `rgba(190, 242, 100, ${0.55 * fade})`;
+        for (let b = 0; b < 4; b++) {
+          const ang = engine.frame * 0.04 + b * 1.57;
+          const dist = ((engine.frame * 0.4 + b * 13) % (gc.r * 0.72));
+          ctx.beginPath();
+          ctx.arc(gc.x + Math.cos(ang) * dist, gc.y + Math.sin(ang) * dist, 2.2, 0, Math.PI * 2);
+          ctx.fill();
         }
       }
     }
@@ -388,7 +428,7 @@ export class InfiltrationRenderer {
     for (const tr of engine.tracers) {
       ctx.strokeStyle = tr.color;
       ctx.globalAlpha = Math.min(1, tr.life / 5);
-      ctx.lineWidth = 2;
+      ctx.lineWidth = tr.color === '#38bdf8' || tr.color === '#67e8f9' ? 2.4 : 2;
       ctx.beginPath();
       ctx.moveTo(tr.x1, tr.y1);
       ctx.lineTo(tr.x2, tr.y2);
@@ -413,6 +453,13 @@ export class InfiltrationRenderer {
         ctx.fillStyle = '#f97316';
         ctx.fillRect(-9, -2, 4, 4);
         ctx.restore();
+      } else if (b.type === 'tesla') {
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#e0f2fe';
+        ctx.fillRect(Math.round(b.x) - 1.5, Math.round(b.y) - 1.5, 3, 3);
       } else {
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(Math.round(b.x) - 2, Math.round(b.y) - 2, 4, 4);
@@ -435,6 +482,11 @@ export class InfiltrationRenderer {
       ctx.fillRect(Math.round(pt.x), Math.round(pt.y), pt.size, pt.size);
     }
 
+    // Mira libre 360° controlada con WASD para el jugador local
+    if (localPlayer && !localPlayer.downed && !localPlayer.hiddenInPropId && engine.state === GAME_STATE.PLAYING) {
+      this._drawAimReticle(ctx, localPlayer, engine.getActiveSlotItem(localPlayer), engine.frame);
+    }
+
     ctx.font = 'bold 9px monospace';
     ctx.textAlign = 'center';
     for (const ft of engine.floatingTexts) {
@@ -446,10 +498,191 @@ export class InfiltrationRenderer {
 
     ctx.restore();
 
-    // Efecte climàtic subtil del bioma (neu, tempesta de sorra, espores de jungla, fulles, cendra)
+    // Bocadillos de diálogo cómico en espacio de pantalla para lectura nítida
+    this._drawSpeechBubbles(ctx, engine, camX, camY);
+
+    // Efecto climático sutil del bioma
     this._drawWeather(ctx, biome, engine.frame);
     this._drawScreenOverlays(ctx, engine);
     this._drawMinimap(ctx, engine);
+  }
+
+  _drawAimReticle(ctx, p, activeItem, frame) {
+    const offX = typeof p.aimOffX === 'number' ? p.aimOffX : Math.cos(p.aimAngle) * 90;
+    const offY = typeof p.aimOffY === 'number' ? p.aimOffY : Math.sin(p.aimAngle) * 90;
+    const rx = p.x + offX;
+    const ry = p.y + offY;
+    const isGadget = activeItem && activeItem.kind === 'gadget';
+    const mainCol = isGadget ? '#38bdf8' : '#facc15';
+
+    // Línea punteada suave desde el cañón hasta la mira 360°
+    ctx.save();
+    ctx.strokeStyle = isGadget ? 'rgba(56, 189, 248, 0.36)' : 'rgba(250, 204, 21, 0.36)';
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([3, 4]);
+    ctx.beginPath();
+    ctx.moveTo(p.x + Math.cos(p.aimAngle) * 14, p.y + Math.sin(p.aimAngle) * 14);
+    ctx.lineTo(rx, ry);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Retícula circular + cruceta táctica
+    const pulse = 7 + Math.sin(frame * 0.14) * 0.8;
+    ctx.strokeStyle = mainCol;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(rx, ry, pulse, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(rx - pulse - 3, ry);
+    ctx.lineTo(rx - 3, ry);
+    ctx.moveTo(rx + 3, ry);
+    ctx.lineTo(rx + pulse + 3, ry);
+    ctx.moveTo(rx, ry - pulse - 3);
+    ctx.lineTo(rx, ry - 3);
+    ctx.moveTo(rx, ry + 3);
+    ctx.lineTo(rx, ry + pulse + 3);
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(Math.round(rx) - 1, Math.round(ry) - 1, 2, 2);
+    ctx.restore();
+  }
+
+  _drawMortarStrike(ctx, ms, frame) {
+    const maxF = ms.maxFuse || 75;
+    const ratio = Math.max(0, Math.min(1, ms.fuse / maxF));
+    const blink = (frame >> 2) % 2 === 0;
+
+    ctx.save();
+    ctx.fillStyle = blink ? 'rgba(239, 68, 68, 0.22)' : 'rgba(239, 68, 68, 0.10)';
+    ctx.beginPath();
+    ctx.arc(ms.x, ms.y, ms.r, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = blink ? '#ef4444' : '#fca5a5';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(ms.x, ms.y, ms.r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Anillo interior contrayéndose hacia el impacto
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(ms.x, ms.y, Math.max(4, ms.r * (1 - ratio)), 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.moveTo(ms.x - 8, ms.y);
+    ctx.lineTo(ms.x + 8, ms.y);
+    ctx.moveTo(ms.x, ms.y - 8);
+    ctx.lineTo(ms.x, ms.y + 8);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  _drawDecoyDuck(ctx, d, frame) {
+    const x = Math.round(d.x);
+    const y = Math.round(d.y + Math.sin(frame * 0.25) * 1.5);
+    const ringR = 10 + ((frame * 0.9) % 26);
+
+    ctx.save();
+    ctx.strokeStyle = `rgba(250, 204, 21, ${Math.max(0, 1 - ringR / 36) * 0.7})`;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(x, y, ringR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Cuerpo del patito de goma
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(x - 6, y - 2, 11, 7);
+    ctx.fillRect(x - 2, y - 7, 7, 6);
+    ctx.fillStyle = '#f97316';
+    ctx.fillRect(x + 5, y - 5, 4, 3);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(x + 2, y - 6, 2, 2);
+    ctx.restore();
+  }
+
+  _wrapBubbleLines(text, maxChars = 34) {
+    const words = String(text || '').split(/\s+/).filter(Boolean);
+    const lines = [];
+    let current = '';
+    for (const w of words) {
+      if (!current) {
+        current = w;
+      } else if (current.length + 1 + w.length <= maxChars) {
+        current += ' ' + w;
+      } else {
+        lines.push(current);
+        current = w;
+      }
+    }
+    if (current) lines.push(current);
+    return lines.slice(0, 3);
+  }
+
+  _drawSpeechBubbles(ctx, engine, camX, camY) {
+    if (!Array.isArray(engine.speechBubbles) || engine.speechBubbles.length === 0) return;
+
+    ctx.save();
+    ctx.font = 'bold 8.5px monospace';
+    ctx.textAlign = 'center';
+
+    for (const b of engine.speechBubbles) {
+      const anchorX = b.x - camX;
+      const anchorY = b.y - camY - 22;
+      if (anchorX < -80 || anchorX > VIEW_W + 80 || anchorY < -40 || anchorY > VIEW_H + 40) continue;
+
+      const lines = this._wrapBubbleLines(b.text, 35);
+      if (lines.length === 0) continue;
+
+      let maxW = 60;
+      for (const ln of lines) {
+        const m = ctx.measureText(ln).width;
+        if (m > maxW) maxW = m;
+      }
+
+      const padX = 8;
+      const lineH = 11;
+      const boxW = Math.round(maxW + padX * 2);
+      const boxH = lines.length * lineH + 8;
+
+      const bx = Math.max(6, Math.min(VIEW_W - boxW - 6, Math.round(anchorX - boxW / 2)));
+      const by = Math.max(6, Math.min(VIEW_H - boxH - 12, Math.round(anchorY - boxH - 6)));
+      const tailX = Math.max(bx + 8, Math.min(bx + boxW - 8, Math.round(anchorX)));
+
+      const isPlayer = b.style === 'player';
+      const fade = b.life < 20 ? Math.max(0.2, b.life / 20) : 1;
+      ctx.globalAlpha = fade;
+
+      ctx.fillStyle = isPlayer ? 'rgba(6, 44, 29, 0.94)' : 'rgba(15, 23, 42, 0.94)';
+      ctx.strokeStyle = isPlayer ? '#4ade80' : '#facc15';
+      ctx.lineWidth = 1.4;
+
+      ctx.fillRect(bx, by, boxW, boxH);
+      ctx.strokeRect(bx, by, boxW, boxH);
+
+      // Colita de cómic apuntando al personaje
+      ctx.beginPath();
+      ctx.moveTo(tailX - 4, by + boxH);
+      ctx.lineTo(tailX, by + boxH + 5);
+      ctx.lineTo(tailX + 4, by + boxH);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = isPlayer ? '#dcfce7' : '#fef9c3';
+      for (let i = 0; i < lines.length; i++) {
+        ctx.fillText(lines[i], bx + boxW / 2, by + 11 + i * lineH);
+      }
+    }
+
+    ctx.globalAlpha = 1;
+    ctx.restore();
   }
 
   _drawProp(ctx, pr, isNearby, someoneHiding, frame) {
@@ -458,7 +691,7 @@ export class InfiltrationRenderer {
 
     switch (pr.type) {
       case 'WARDROBE':
-        // Armari roure / taquilla on amagar-se
+        // Armario de roble donde esconderse y salir con [E]
         ctx.fillStyle = '#451a03';
         ctx.fillRect(x - 11, y - 10, 22, 20);
         ctx.fillStyle = '#78350f';
@@ -469,13 +702,12 @@ export class InfiltrationRenderer {
         ctx.fillRect(x + 1, y - 1, 1, 3);
         if (someoneHiding) {
           ctx.strokeStyle = '#38bdf8';
-          ctx.lineWidth = 1.5;
+          ctx.lineWidth = 1.8;
           ctx.strokeRect(x - 12, y - 11, 24, 22);
         }
         break;
 
       case 'DESK':
-        // Escriptori d'oficial amb documents i llum
         ctx.fillStyle = '#5c3515';
         ctx.fillRect(x - 12, y - 8, 24, 16);
         ctx.fillStyle = '#78471e';
@@ -489,7 +721,6 @@ export class InfiltrationRenderer {
         break;
 
       case 'RADIO':
-        // Consola de ràdio militar
         ctx.fillStyle = '#334155';
         ctx.fillRect(x - 11, y - 9, 22, 18);
         ctx.fillStyle = '#0f172a';
@@ -505,7 +736,6 @@ export class InfiltrationRenderer {
         break;
 
       case 'BREAKER':
-        // Quadre elèctric del sector
         ctx.fillStyle = '#1e293b';
         ctx.fillRect(x - 8, y - 9, 16, 18);
         ctx.strokeStyle = pr.used ? '#475569' : '#38bdf8';
@@ -516,7 +746,6 @@ export class InfiltrationRenderer {
         break;
 
       case 'PLANT':
-        // Test de terracota amb planta frondosa
         ctx.fillStyle = '#9a3412';
         ctx.beginPath();
         ctx.arc(x, y + 2, 7, 0, Math.PI * 2);
@@ -539,7 +768,6 @@ export class InfiltrationRenderer {
         break;
 
       case 'BUNK':
-        // Llitera de caserna
         ctx.fillStyle = '#475569';
         ctx.fillRect(x - 12, y - 8, 24, 16);
         ctx.fillStyle = '#365314';
@@ -562,15 +790,15 @@ export class InfiltrationRenderer {
 
     if (isNearby) {
       const label = someoneHiding
-        ? '[E] SORTIR DE L\'ARMARI'
+        ? '[E] SALIR DEL ARMARIO'
         : PROP_TYPES[pr.type]?.prompt || '[E] INTERACTUAR';
       if (label) {
         ctx.font = 'bold 8px monospace';
         ctx.textAlign = 'center';
-        const w = Math.max(96, label.length * 5.4);
+        const w = Math.max(102, label.length * 5.5);
         ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
         ctx.fillRect(x - w / 2, y - 24, w, 12);
-        ctx.fillStyle = '#38bdf8';
+        ctx.fillStyle = someoneHiding ? '#facc15' : '#38bdf8';
         ctx.fillText(label, x, y - 15);
       }
     }
@@ -613,9 +841,9 @@ export class InfiltrationRenderer {
       ctx.font = 'bold 8px monospace';
       ctx.textAlign = 'center';
       ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
-      ctx.fillRect(x - 56, y - 22, 112, 12);
+      ctx.fillRect(x - 58, y - 22, 116, 12);
       ctx.fillStyle = '#38bdf8';
-      ctx.fillText('[E] OBRIR PORTA SECTOR', x, y - 13);
+      ctx.fillText('[E] ABRIR PUERTA SECTOR', x, y - 13);
     }
   }
 
@@ -751,7 +979,6 @@ export class InfiltrationRenderer {
       ctx.fillStyle = box.opened ? '#64748b' : '#f8fafc';
       ctx.fillRect(x + 10, y + 4, 4, 12);
     } else if (def.kind === 'relic') {
-      // Càpsula d'Habilitat Especial
       ctx.fillStyle = box.opened ? '#334155' : '#3b0764';
       ctx.fillRect(x + 1, y + 1, 22, 18);
       ctx.strokeStyle = box.opened ? '#475569' : '#e879f9';
@@ -776,9 +1003,9 @@ export class InfiltrationRenderer {
       ctx.font = 'bold 8px monospace';
       ctx.textAlign = 'center';
       ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-      ctx.fillRect(box.x - 58, y - 18, 116, 12);
+      ctx.fillRect(box.x - 60, y - 18, 120, 12);
       ctx.fillStyle = def.color;
-      ctx.fillText(def.kind === 'relic' ? '[E] ADQUIRIR HABILITAT' : '[E] OBRIR SUBMINISTRAMENT', box.x, y - 9);
+      ctx.fillText(def.kind === 'relic' ? '[E] ADQUIRIR HABILIDAD' : '[E] ABRIR SUMINISTRO', box.x, y - 9);
     }
   }
 
@@ -814,7 +1041,7 @@ export class InfiltrationRenderer {
       ctx.textAlign = 'center';
       ctx.fillStyle = '#fca5a5';
       ctx.fillText(
-        showRevivePrompt ? `[E] REANIMAR A ${p.name}` : `➕ ${p.name} FERIT`,
+        showRevivePrompt ? `[E] REANIMAR A ${p.name}` : `➕ ${p.name} HERIDO`,
         x,
         y - 16
       );
@@ -831,21 +1058,15 @@ export class InfiltrationRenderer {
       ctx.setLineDash([]);
     }
 
-    ctx.rotate(p.aimAngle);
-
-    // Línia guia de punteria per jugar còmodament amb teclat sense ratolí!
-    if (isLocal) {
-      ctx.strokeStyle = 'rgba(250, 204, 21, 0.42)';
-      ctx.lineWidth = 1.2;
-      ctx.setLineDash([4, 4]);
+    if (p.slowTimer > 0) {
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.moveTo(18, 2);
-      ctx.lineTo(74, 2);
+      ctx.arc(0, 0, 13, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = 'rgba(250, 204, 21, 0.78)';
-      ctx.fillRect(74, 0.5, 3, 3);
     }
+
+    ctx.rotate(p.aimAngle);
 
     ctx.fillStyle = '#2b3a22';
     ctx.fillRect(-7, -8, 14, 16);
@@ -889,7 +1110,6 @@ export class InfiltrationRenderer {
     ctx.translate(x, y);
 
     if (e.kind === ENEMY_KIND.CAM_360) {
-      // Càmera Dom 360° omnidireccional
       ctx.fillStyle = '#1e293b';
       ctx.beginPath();
       ctx.arc(0, 0, 9, 0, Math.PI * 2);
@@ -903,7 +1123,6 @@ export class InfiltrationRenderer {
       ctx.fill();
       ctx.restore();
     } else if (e.kind === ENEMY_KIND.CAM_ROT360) {
-      // Càmera Far Rotatòria 360°
       ctx.fillStyle = '#1e293b';
       ctx.beginPath();
       ctx.arc(0, 0, 8, 0, Math.PI * 2);
@@ -911,11 +1130,10 @@ export class InfiltrationRenderer {
       ctx.rotate(e.facing);
       ctx.fillStyle = '#475569';
       ctx.fillRect(-4, -4, 12, 8);
-      ctx.fillStyle = e.empTimer > 0 ? '#38bdf8' : '#38bdf8';
+      ctx.fillStyle = '#38bdf8';
       ctx.fillRect(6, -2, 3, 4);
       ctx.restore();
     } else if (e.kind === ENEMY_KIND.CAM_RAIL_H || e.kind === ENEMY_KIND.CAM_RAIL_V) {
-      // Carro motoritzat sobre rail + càmera
       ctx.fillStyle = '#475569';
       ctx.fillRect(-7, -7, 14, 14);
       ctx.rotate(e.facing);
@@ -1015,11 +1233,26 @@ export class InfiltrationRenderer {
 
       ctx.rotate(e.facing);
 
+      // Mochilas especiales según clase
       if (e.kind === ENEMY_KIND.FLAMER) {
         ctx.fillStyle = '#dc2626';
         ctx.fillRect(-11, -6, 5, 12);
         ctx.fillStyle = '#facc15';
         ctx.fillRect(-10, -2, 3, 4);
+      } else if (e.kind === ENEMY_KIND.CHEMIST) {
+        ctx.fillStyle = '#84cc16';
+        ctx.fillRect(-11, -6, 5, 12);
+        ctx.fillStyle = '#ecfccb';
+        ctx.fillRect(-10, -3, 3, 6);
+      } else if (e.kind === ENEMY_KIND.ENGINEER) {
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(-11, -5, 5, 10);
+        ctx.fillStyle = (frame >> 3) % 2 === 0 ? '#38bdf8' : '#facc15';
+        ctx.fillRect(-12, -7, 2, 2);
+      } else if (e.kind === ENEMY_KIND.TESLA_TROOPER) {
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(-6, -11, 5, 3);
+        ctx.fillRect(-6, 8, 5, 3);
       }
 
       const coatColors = {
@@ -1031,21 +1264,38 @@ export class InfiltrationRenderer {
         GRENADIER: '#57534e',
         ELITE: '#450a0a',
         HEAVY: '#1e293b',
+        MEDIC: '#e2e8f0',
+        CHEMIST: '#ca8a04',
+        TESLA_TROOPER: '#1e3a8a',
+        MORTAR: '#365314',
+        ASSASSIN: '#09090b',
+        ENGINEER: '#b45309',
       };
       ctx.fillStyle = coatColors[e.kind] || '#4b5563';
       ctx.fillRect(-7, -8, 14, 16);
 
+      // Armas específicas por clase
       if (e.kind === ENEMY_KIND.BAZOOKA) {
         ctx.fillStyle = '#65a30d';
         ctx.fillRect(-11, 3, 27, 4);
         ctx.fillStyle = '#d9f99d';
         ctx.fillRect(14, 2, 3, 6);
+      } else if (e.kind === ENEMY_KIND.MORTAR) {
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(-6, 3, 20, 6);
+        ctx.fillStyle = '#f97316';
+        ctx.fillRect(11, 3, 3, 6);
       } else if (e.kind === ENEMY_KIND.FLAMER) {
         ctx.fillStyle = '#334155';
         ctx.fillRect(4, 1, 13, 4);
         ctx.fillStyle = '#f97316';
         ctx.fillRect(16, 1, 3, 4);
-      } else if (e.kind === ENEMY_KIND.SNIPER) {
+      } else if (e.kind === ENEMY_KIND.TESLA_TROOPER) {
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(4, 1, 13, 4);
+        ctx.fillStyle = '#67e8f9';
+        ctx.fillRect(15, 0, 4, 6);
+      } else if (e.kind === ENEMY_KIND.SNIPER || e.kind === ENEMY_KIND.ASSASSIN) {
         ctx.fillStyle = '#0f172a';
         ctx.fillRect(4, 2, 18, 2);
       } else {
@@ -1053,6 +1303,7 @@ export class InfiltrationRenderer {
         ctx.fillRect(4, 2, 12, 3);
       }
 
+      // Cascos y distintivos
       if (e.kind === ENEMY_KIND.OFFICER) {
         ctx.fillStyle = '#09090b';
         ctx.fillRect(-5, -5, 9, 10);
@@ -1063,6 +1314,31 @@ export class InfiltrationRenderer {
         ctx.fillRect(-5, -5, 9, 10);
         ctx.fillStyle = '#ef4444';
         ctx.fillRect(1, -3, 3, 6);
+      } else if (e.kind === ENEMY_KIND.MEDIC) {
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(-5, -5, 9, 10);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(-2, -1, 5, 2);
+        ctx.fillRect(0, -3, 2, 6);
+      } else if (e.kind === ENEMY_KIND.CHEMIST) {
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(-5, -5, 9, 10);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(1, -4, 3, 8);
+      } else if (e.kind === ENEMY_KIND.ASSASSIN) {
+        ctx.fillStyle = '#18181b';
+        ctx.fillRect(-5, -5, 9, 10);
+        ctx.fillStyle = '#4ade80';
+        ctx.fillRect(2, -4, 3, 2);
+        ctx.fillRect(2, 2, 3, 2);
+      } else if (e.kind === ENEMY_KIND.TESLA_TROOPER) {
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(-5, -5, 9, 10);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(1, -3, 3, 6);
+      } else if (e.kind === ENEMY_KIND.ENGINEER) {
+        ctx.fillStyle = '#f59e0b';
+        ctx.fillRect(-5, -5, 9, 10);
       } else {
         ctx.fillStyle = e.kind === ENEMY_KIND.HEAVY ? '#0f172a' : '#374151';
         ctx.fillRect(-5, -5, 9, 10);
@@ -1117,7 +1393,9 @@ export class InfiltrationRenderer {
     const cfg = GADGETS[g.kind] || GADGETS.FRAG;
     if (g.travelProgress >= 1) {
       ctx.strokeStyle = g.fromEnemy
-        ? 'rgba(239, 68, 68, 0.55)'
+        ? g.kind === 'GAS'
+          ? 'rgba(132, 204, 22, 0.55)'
+          : 'rgba(239, 68, 68, 0.55)'
         : g.kind === 'EMP'
           ? 'rgba(56, 189, 248, 0.35)'
           : g.kind === 'SMOKE'
@@ -1125,12 +1403,14 @@ export class InfiltrationRenderer {
             : 'rgba(249, 115, 22, 0.35)';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.arc(g.x, g.y, g.fromEnemy ? 72 : cfg.radius, 0, Math.PI * 2);
+      ctx.arc(g.x, g.y, g.fromEnemy ? (g.kind === 'GAS' ? 54 : 72) : cfg.radius, 0, Math.PI * 2);
       ctx.stroke();
     }
 
     ctx.fillStyle = g.fromEnemy
-      ? '#ef4444'
+      ? g.kind === 'GAS'
+        ? '#84cc16'
+        : '#ef4444'
       : g.kind === 'EMP'
         ? '#0284c7'
         : g.kind === 'SMOKE'

@@ -19,15 +19,25 @@ import {
   WEAPON_ORDER,
   WEAPONS,
 } from './config.js';
+import {
+  pickConversationPair,
+  pickEnemyIdleLine,
+  pickEnemyReaction,
+  pickPlayerLine,
+} from './dialogue.js';
 import { generateLevel } from './levelgen.js';
 import {
   angleDiff,
+  castVisionRay,
+  computeBestOpenDirection,
   computeVisionPolygon,
   distToSegment,
+  findNextGridStep,
   hasDirectLineOfSight,
   hasLineOfSightInCone,
   isCellSolidDrone,
   isCellSolidGround,
+  isWalkSegmentClear,
 } from './los.js';
 import { CALLSIGNS, SQUAD_COLORS } from './network.js';
 
@@ -49,6 +59,7 @@ const SPAWN_OFFSETS = [
 const PREF_DIST = {
   PATROL: 115, OFFICER: 125, HEAVY: 88, ELITE: 98, FLAMER: 54,
   BAZOOKA: 180, SNIPER: 9999, GRENADIER: 155, DOG: 0,
+  MEDIC: 140, CHEMIST: 145, TESLA_TROOPER: 95, MORTAR: 205, ASSASSIN: 85, ENGINEER: 150,
 };
 
 const STATIONARY_GUN = {
@@ -58,6 +69,7 @@ const STATIONARY_GUN = {
 };
 
 const LEVEL_CLEAR_FRAMES = 300;
+const MAX_HOTBAR_SLOTS = 10;
 
 function emptyAmmo() {
   const out = {};
@@ -75,19 +87,24 @@ export class InfiltrationEngine {
 
     this.keys = new Set();
     this.justPressed = new Set();
-    // Per defecte 100% teclat sense dependre del ratolí! (el ratolí només s'usa si es clica al canvas)
     this.mouse = {
       viewX: VIEW_W / 2, viewY: VIEW_H / 2 - 40, worldX: 0, worldY: 0,
       leftDown: false, leftJust: false, rightJust: false, active: false,
     };
-    this.pendingClientActions = { dash: false, fireJust: false, gadgetJust: false, reload: false, interact: false };
+    this.pendingClientActions = {
+      dash: false, useJust: false, altGadgetJust: false, reload: false, interact: false,
+    };
 
     this.netSfxQueue = [];
     this.brokenTileHistory = [];
     this._btSentIdx = 0;
     this.pendingExplosions = [];
-    this.camera = { x: 0, y: 0, shake: 0 };
+    this.speechBubbles = [];
+    this.scheduledReply = null;
+    this.idleBanterTimer = 140;
+    this.playerIdleLineTimer = 420;
 
+    this.camera = { x: 0, y: 0, shake: 0 };
     this.startRun([{ slot: 0, name: 'ALFA', color: SQUAD_COLORS[0] }], 12345, false);
   }
 
@@ -95,43 +112,73 @@ export class InfiltrationEngine {
     return this.players.find((p) => p.slot === this.localSlot) || this.players[0];
   }
 
-  get currentWeapon() {
-    const p = this.player;
-    const id = p?.unlockedWeapons[p.currentWeaponIdx] || 'PISTOL_S';
-    return WEAPONS[id] || WEAPONS.PISTOL_S;
+  getActiveSlotItem(p = this.player) {
+    if (!p || !p.hotbar || p.hotbar.length === 0) return { kind: 'weapon', id: 'PISTOL_S' };
+    return p.hotbar[p.activeSlot] || p.hotbar[0];
   }
 
-  get currentGadget() {
-    const p = this.player;
-    return GADGETS[GADGET_ORDER[p?.gadgetIdx ?? 0] || 'C4'];
-  }
-
-  _createOperative(slot, name, color, x, y, weapons = ['PISTOL_S']) {
+  _createOperative(slot, name, color, x, y) {
     return {
       slot,
       name: name || CALLSIGNS[slot] || `OP-${slot + 1}`,
       color: color || SQUAD_COLORS[slot % SQUAD_COLORS.length],
       x, y,
+      vx: 0, vy: 0, // Velocidad interpolada fluida
       radius: 10,
+      // Mira continua 360° controlada suavemente con WASD (¡sin saltos de 45°!)
+      aimOffX: 0,
+      aimOffY: -92,
       aimAngle: -Math.PI / 2,
       hp: 100, maxHp: 100,
       armor: 25, maxArmor: 100,
       stamina: 100, maxStamina: 100,
       speedMult: 1.0, damageMult: 1.0,
+      slowTimer: 0,
       sprinting: false, inBush: false, downed: false,
       cloaked: false, stillFrames: 0,
       hiddenInPropId: null,
       abilities: [],
       dashTimer: 0, dashCooldown: 0, dashVx: 0, dashVy: 0,
-      unlockedWeapons: [...weapons],
-      currentWeaponIdx: weapons.length - 1,
+      // Inventario unificado de hasta 10 ranuras (teclas 1..9, 0) para armas y objetos!
+      hotbar: [
+        { kind: 'weapon', id: 'PISTOL_S' },
+        { kind: 'gadget', id: 'C4' },
+        { kind: 'gadget', id: 'EMP' },
+        { kind: 'gadget', id: 'FRAG' },
+        { kind: 'gadget', id: 'SMOKE' },
+      ],
+      activeSlot: 0,
+      lastWeaponId: 'PISTOL_S',
+      unlockedWeapons: ['PISTOL_S'],
       ammoInMag: emptyAmmo(),
       fireCooldown: 0, reloadTimer: 0,
-      gadgetIdx: 0,
-      gadgetCharges: { C4: 3, EMP: 2, FRAG: 2, SMOKE: 2 },
+      gadgetCharges: { C4: 3, EMP: 2, FRAG: 2, SMOKE: 2, DECOY: 0, MED_PEN: 1 },
       gadgetCooldown: 0,
+      recentKillsWindow: 0,
+      recentKillsCount: 0,
       walkAnim: 0,
     };
+  }
+
+  ensureHotbarEntry(op, kind, id, autoSelect = false) {
+    let idx = op.hotbar.findIndex((s) => s.kind === kind && s.id === id);
+    if (idx === -1) {
+      if (op.hotbar.length < MAX_HOTBAR_SLOTS) {
+        op.hotbar.push({ kind, id });
+        idx = op.hotbar.length - 1;
+      } else {
+        // Reemplazar un gadget con 0 cargas si los 10 huecos están llenos, o el último slot
+        const emptyGadIdx = op.hotbar.findIndex(
+          (s) => s.kind === 'gadget' && (op.gadgetCharges[s.id] ?? 0) <= 0
+        );
+        idx = emptyGadIdx !== -1 ? emptyGadIdx : MAX_HOTBAR_SLOTS - 1;
+        op.hotbar[idx] = { kind, id };
+      }
+    }
+    if (autoSelect && idx !== -1) {
+      op.activeSlot = idx;
+      if (kind === 'weapon') op.lastWeaponId = id;
+    }
   }
 
   hasAbility(op, abilityId) {
@@ -147,7 +194,6 @@ export class InfiltrationEngine {
     if (!op.abilities.includes(chosen)) {
       op.abilities.push(chosen);
     } else {
-      // Si ja té les 10 habilitats, potenciador extra d'estat!
       op.damageMult += 0.15;
       op.maxHp += 15;
       op.hp = Math.min(op.maxHp, op.hp + 25);
@@ -156,11 +202,127 @@ export class InfiltrationEngine {
     const px = notifyPos ? notifyPos.x : op.x;
     const py = notifyPos ? notifyPos.y : op.y;
     this._spawnParticles(px, py, def.color, 18, 2.8);
-    this._addFloatingText(px, py - 22, `${def.icon} ${def.name.toUpperCase()}!`, def.color);
+    this._addFloatingText(px, py - 22, `${def.icon} ¡${def.name.toUpperCase()}!`, def.color);
+    this.sayPlayer(op, pickPlayerLine('LOOT_SKILL'), 155);
     return def;
   }
 
-  // ==================== CICLE DE PARTIDA ====================
+  // ==================== BOCADILLOS DE DIÁLOGO CÓMICO ====================
+  addSpeechBubble(entityRef, speakerId, text, duration = 175, style = 'enemy') {
+    if (!text) return;
+    // Si este mismo hablante ya tenía un bocadillo, reemplazarlo
+    const existingIdx = this.speechBubbles.findIndex((b) => b.speakerId === speakerId);
+    if (existingIdx !== -1) {
+      this.speechBubbles.splice(existingIdx, 1);
+    }
+    // Limitar a máximo 3 bocadillos simultáneos para que sea legible y divertido
+    if (this.speechBubbles.length >= 3) {
+      const nonPlayerIdx = this.speechBubbles.findIndex((b) => b.style !== 'player');
+      this.speechBubbles.splice(nonPlayerIdx !== -1 ? nonPlayerIdx : 0, 1);
+    }
+    this.speechBubbles.push({
+      speakerId,
+      entityRef,
+      x: entityRef ? entityRef.x : 0,
+      y: entityRef ? entityRef.y : 0,
+      text,
+      life: duration,
+      maxLife: duration,
+      style,
+    });
+  }
+
+  sayPlayer(op, text, duration = 170) {
+    if (!op || !text) return;
+    this.addSpeechBubble(op, `p_${op.slot}`, text, duration, 'player');
+  }
+
+  sayEnemy(e, text, duration = 175) {
+    if (!e || !text) return;
+    // Solo mostrar bocadillos de enemigos cercanos a algún jugador para que se lean en pantalla
+    const nearAny = this.players.some(
+      (p) => Math.abs(p.x - e.x) < VIEW_W * 0.62 && Math.abs(p.y - e.y) < VIEW_H * 0.62
+    );
+    if (!nearAny) return;
+    this.addSpeechBubble(e, e.id, text, duration, 'enemy');
+  }
+
+  _updateAmbientBanter() {
+    // Actualizar posición de los bocadillos pegados a su personaje
+    for (let i = this.speechBubbles.length - 1; i >= 0; i--) {
+      const b = this.speechBubbles[i];
+      if (b.entityRef && (b.entityRef.hp === undefined || b.entityRef.hp > 0)) {
+        b.x = b.entityRef.x;
+        b.y = b.entityRef.y;
+      }
+      b.life--;
+      if (b.life <= 0) this.speechBubbles.splice(i, 1);
+    }
+
+    // Respuesta programada de conversación entre dos guardias
+    if (this.scheduledReply) {
+      this.scheduledReply.delay--;
+      if (this.scheduledReply.delay <= 0) {
+        const partner = this.enemies.find((e) => e.id === this.scheduledReply.enemyId);
+        if (partner && partner.hp > 0 && partner.aiState === 'PATROL' && partner.empTimer <= 0) {
+          this.sayEnemy(partner, this.scheduledReply.text, 190);
+        }
+        this.scheduledReply = null;
+      }
+    }
+
+    // Frases aleatorias del jugador cuando explora tranquilo
+    this.playerIdleLineTimer--;
+    if (this.playerIdleLineTimer <= 0) {
+      this.playerIdleLineTimer = 460 + Math.floor(Math.random() * 340);
+      const p = this.player;
+      if (p && !p.downed && this.globalAlert === ALERT_STATE.HIDDEN && Math.random() < 0.7) {
+        this.sayPlayer(p, pickPlayerLine('IDLE_RANDOM'), 175);
+      }
+    }
+
+    // Charlas entre enemigos cercanos cuando no pasa nada (o monólogos graciosos)
+    this.idleBanterTimer--;
+    if (this.idleBanterTimer <= 0) {
+      this.idleBanterTimer = 175 + Math.floor(Math.random() * 140);
+      const visibleCalm = this.enemies.filter(
+        (e) =>
+          e.aiState === 'PATROL' &&
+          e.empTimer <= 0 &&
+          e.kind !== ENEMY_KIND.LASER &&
+          this.players.some(
+            (p) => Math.abs(p.x - e.x) < VIEW_W * 0.56 && Math.abs(p.y - e.y) < VIEW_H * 0.56
+          )
+      );
+      if (visibleCalm.length === 0) return;
+
+      // Buscar pareja de soldados humanos cercanos para diálogo de ida y vuelta!
+      const humans = visibleCalm.filter(
+        (e) => !ENEMY_DEFS[e.kind].mech && e.kind !== ENEMY_KIND.DOG && !ENEMY_DEFS[e.kind].stationary
+      );
+      for (let i = 0; i < humans.length; i++) {
+        for (let j = i + 1; j < humans.length; j++) {
+          const a = humans[i];
+          const b = humans[j];
+          const dist = Math.hypot(a.x - b.x, a.y - b.y);
+          if (dist < 190 && Math.random() < 0.68) {
+            const pair = pickConversationPair();
+            if (pair && pair.length === 2) {
+              this.sayEnemy(a, pair[0], 175);
+              this.scheduledReply = { enemyId: b.id, text: pair[1], delay: 105 };
+              return;
+            }
+          }
+        }
+      }
+
+      // Si no hay pareja, un enemigo visible suelta un comentario cómico de su clase o del clima!
+      const speaker = visibleCalm[Math.floor(Math.random() * visibleCalm.length)];
+      this.sayEnemy(speaker, pickEnemyIdleLine(speaker.kind, this.level.biomeId), 180);
+    }
+  }
+
+  // ==================== CICLO DE PARTIDA ====================
   startRun(roster, runSeed, startPlaying = true) {
     this.runSeed = (runSeed ?? Math.floor(Math.random() * 1e9)) >>> 0;
     this.totalKills = 0;
@@ -172,6 +334,9 @@ export class InfiltrationEngine {
     this.players = activeRoster.map((m) => this._createOperative(m.slot, m.name, m.color, 0, 0));
     this.loadLevel(1);
     this.state = startPlaying ? GAME_STATE.PLAYING : GAME_STATE.BRIEFING;
+    if (startPlaying && this.player) {
+      this.sayPlayer(this.player, pickPlayerLine('LEVEL_START', this.level.biomeId), 210);
+    }
     this.ui?.onStateChange(this);
   }
 
@@ -189,11 +354,19 @@ export class InfiltrationEngine {
       const off = SPAWN_OFFSETS[op.slot % SPAWN_OFFSETS.length];
       op.x = sp.x + off.dx;
       op.y = sp.y + off.dy;
+      op.vx = 0;
+      op.vy = 0;
+      op.aimOffX = 0;
+      op.aimOffY = -92;
       op.aimAngle = -Math.PI / 2;
       op.dashTimer = 0;
       op.reloadTimer = 0;
       op.hiddenInPropId = null;
       op.cloaked = false;
+      // Asegurar que MED_PEN esté disponible en la barra si tiene cargas
+      if ((op.gadgetCharges.MED_PEN ?? 0) > 0) {
+        this.ensureHotbarEntry(op, 'gadget', 'MED_PEN', false);
+      }
       if (op.downed || op.hp <= 0) {
         op.downed = false;
         op.hp = Math.round(op.maxHp * 0.55);
@@ -201,6 +374,9 @@ export class InfiltrationEngine {
       for (const id of op.unlockedWeapons) op.ammoInMag[id] = WEAPONS[id].magSize;
     }
     this._centerCameraImmediate();
+    if (this.player && this.state === GAME_STATE.PLAYING) {
+      this.sayPlayer(this.player, pickPlayerLine('LEVEL_START', this.level.biomeId), 210);
+    }
   }
 
   _resetLevelRuntime() {
@@ -220,16 +396,20 @@ export class InfiltrationEngine {
     this.bullets = [];
     this.tracers = [];
     this.thrownGadgets = [];
+    this.decoys = [];
     this.particles = [];
     this.shockwaves = [];
     this.floatingTexts = [];
     this.afterimages = [];
+    this.speechBubbles = [];
+    this.scheduledReply = null;
     this.nearbyLoot = null;
     this.nearbyDownedAlly = null;
     this.nearbySwitch = null;
     this.nearbyDoor = null;
     this.nearbyProp = null;
     this._pickupId = 1;
+    this._spawnedDroneSeq = 1;
 
     const hpScale = 1 + (this.depth - 1) * 0.08;
     this.enemies = lvl.enemies.map((def, idx) => {
@@ -240,6 +420,9 @@ export class InfiltrationEngine {
         sector: def.sector,
         x: def.x,
         y: def.y,
+        lastX: def.x,
+        lastY: def.y,
+        stuckFrames: 0,
         x2: def.x2,
         y2: def.y2,
         railMin: def.railMin,
@@ -265,7 +448,8 @@ export class InfiltrationEngine {
         investigateX: def.x,
         investigateY: def.y,
         fireCooldown: 30 + (idx % 7) * 9,
-        altCooldown: 90 + (idx % 5) * 20,
+        altCooldown: 95 + (idx % 5) * 22,
+        dodgeCooldown: 0,
         empTimer: 0,
         burnTimer: 0,
         strafeDir: idx % 2 === 0 ? 1 : -1,
@@ -284,6 +468,7 @@ export class InfiltrationEngine {
     this.totalFrames += this.levelFrames;
     this.loadLevel(this.depth + 1);
     this.state = GAME_STATE.PLAYING;
+    this.sayPlayer(this.player, pickPlayerLine('LEVEL_START', this.level.biomeId), 210);
     this.ui?.onStateChange(this);
   }
 
@@ -297,7 +482,11 @@ export class InfiltrationEngine {
         existing.color = member.color;
       } else {
         const anchor = this.players.find((p) => !p.downed) || this.level.playerSpawn;
-        const op = this._createOperative(member.slot, member.name, member.color, anchor.x, anchor.y, sharedWeapons);
+        const op = this._createOperative(member.slot, member.name, member.color, anchor.x, anchor.y);
+        for (const wid of sharedWeapons) {
+          if (!op.unlockedWeapons.includes(wid)) op.unlockedWeapons.push(wid);
+          this.ensureHotbarEntry(op, 'weapon', wid, false);
+        }
         this.players.push(op);
       }
     }
@@ -312,7 +501,7 @@ export class InfiltrationEngine {
     this.camera.y = Math.max(0, Math.min(this.level.heightPx - VIEW_H, p.y - VIEW_H / 2));
   }
 
-  // ==================== SO ====================
+  // ==================== SONIDO ====================
   _sfx(name, arg = false) {
     this._invokeSfx(name, arg);
     if (!this.isClientMode) this.netSfxQueue.push([name, arg]);
@@ -350,24 +539,16 @@ export class InfiltrationEngine {
     map[name]?.();
   }
 
-  // ==================== ENTRADA (100% TECLAT SENSE NECESSITAR RATOLÍ!) ====================
+  // ==================== CONTROLES: FLECHAS MUEVEN, WASD APUNTA 360°, Q DISPARA, E ABRE, R RECARGA, 1-0 SLOTS ====================
   onKeyDown(code) {
-    // Si l'usuari fa servir les Fletxes o tecles d'acció, desactivar qualsevol apuntat de ratolí residual!
-    if (
-      code === 'ArrowUp' || code === 'ArrowDown' || code === 'ArrowLeft' || code === 'ArrowRight' ||
-      code === 'Comma' || code === 'Period'
-    ) {
+    if (code === 'KeyW' || code === 'KeyA' || code === 'KeyS' || code === 'KeyD') {
       this.mouse.active = false;
     }
     if (!this.keys.has(code)) {
       this.justPressed.add(code);
       if (code === 'Space' || code === 'KeyC') this.pendingClientActions.dash = true;
-      if (code === 'KeyZ' || code === 'KeyJ' || code === 'Enter' || code === 'ControlRight') {
-        this.pendingClientActions.fireJust = true;
-      }
-      if (code === 'KeyG' || code === 'KeyX' || code === 'KeyK') {
-        this.pendingClientActions.gadgetJust = true;
-      }
+      if (code === 'KeyQ') this.pendingClientActions.useJust = true;
+      if (code === 'KeyG' || code === 'KeyX') this.pendingClientActions.altGadgetJust = true;
       if (code === 'KeyR') this.pendingClientActions.reload = true;
       if (code === 'KeyE' || code === 'KeyF') this.pendingClientActions.interact = true;
     }
@@ -380,22 +561,32 @@ export class InfiltrationEngine {
   }
 
   onMouseMove(viewX, viewY) {
-    // Guardem coordenades però NO activem mouse.active per moure el cursor accidentalment!
     this.mouse.viewX = viewX;
     this.mouse.viewY = viewY;
   }
 
   onMouseDown(button) {
     sfx.ensure();
-    // Només si l'usuari fa clic explícit al canvas s'apunta cap al clic
     this.mouse.active = true;
+    const p = this.player;
+    if (p) {
+      const wx = this.mouse.viewX + this.camera.x;
+      const wy = this.mouse.viewY + this.camera.y;
+      const dx = wx - p.x;
+      const dy = wy - p.y;
+      const d = Math.max(32, Math.min(180, Math.hypot(dx, dy)));
+      const a = Math.atan2(dy, dx);
+      p.aimOffX = Math.cos(a) * d;
+      p.aimOffY = Math.sin(a) * d;
+      p.aimAngle = a;
+    }
     if (button === 0) {
       this.mouse.leftDown = true;
       this.mouse.leftJust = true;
-      this.pendingClientActions.fireJust = true;
+      this.pendingClientActions.useJust = true;
     } else if (button === 2) {
       this.mouse.rightJust = true;
-      this.pendingClientActions.gadgetJust = true;
+      this.pendingClientActions.altGadgetJust = true;
     }
   }
 
@@ -411,135 +602,105 @@ export class InfiltrationEngine {
     return false;
   }
 
-  cycleWeapon(delta = 1) {
+  selectHotbarSlot(slotIndex) {
     const p = this.player;
-    const n = p.unlockedWeapons.length;
-    if (n <= 1) return;
-    p.currentWeaponIdx = (p.currentWeaponIdx + delta + n) % n;
-    p.reloadTimer = 0;
-    sfx.playReload();
-  }
-
-  selectWeaponBySlot(i) {
-    const p = this.player;
-    if (i >= 0 && i < p.unlockedWeapons.length) {
-      p.currentWeaponIdx = i;
-      p.reloadTimer = 0;
-      sfx.playReload();
-    }
-  }
-
-  cycleGadget() {
-    const p = this.player;
-    p.gadgetIdx = (p.gadgetIdx + 1) % GADGET_ORDER.length;
-    sfx.playC4Beep();
-  }
-
-  selectGadgetByKey(key) {
-    const idx = GADGET_ORDER.indexOf(key);
-    if (idx !== -1) {
-      this.player.gadgetIdx = idx;
+    if (!p) return;
+    if (slotIndex >= 0 && slotIndex < p.hotbar.length) {
+      p.activeSlot = slotIndex;
+      const item = p.hotbar[slotIndex];
+      if (item.kind === 'weapon') {
+        p.lastWeaponId = item.id;
+        p.reloadTimer = 0;
+      }
       sfx.playC4Beep();
     }
   }
 
-  // Assistent subtil de punteria per a teclat (si hi ha un enemic dins de ±18° amb visió directa)
-  _applyKeyboardAimAssist(p, rawAngle) {
-    if (!p || !this.enemies) return rawAngle;
-    let bestAngle = rawAngle;
-    let bestScore = Infinity;
-    for (const e of this.enemies) {
-      const dx = e.x - p.x;
-      const dy = e.y - p.y;
-      const d = Math.hypot(dx, dy);
-      if (d > 260 || d < 8) continue;
-      const ta = Math.atan2(dy, dx);
-      const diff = Math.abs(angleDiff(rawAngle, ta));
-      if (diff <= 0.30 && hasDirectLineOfSight(this.level, p.x, p.y, e.x, e.y)) {
-        const score = d + diff * 180;
-        if (score < bestScore) {
-          bestScore = score;
-          bestAngle = ta;
-        }
-      }
-    }
-    return bestAngle;
+  cycleHotbar(delta = 1) {
+    const p = this.player;
+    if (!p || p.hotbar.length <= 1) return;
+    const next = (p.activeSlot + delta + p.hotbar.length) % p.hotbar.length;
+    this.selectHotbarSlot(next);
   }
 
   buildLocalInputState(consumePending = false) {
     const p = this.player;
 
-    // 1. Moviment amb WASD
+    // 1. MOVIMIENTO FLUIDO CON LAS FLECHAS (↑ ↓ ← →)
     let mx = 0;
     let my = 0;
-    if (this.keys.has('KeyW')) my -= 1;
-    if (this.keys.has('KeyS')) my += 1;
-    if (this.keys.has('KeyA')) mx -= 1;
-    if (this.keys.has('KeyD')) mx += 1;
+    if (this.keys.has('ArrowUp')) my -= 1;
+    if (this.keys.has('ArrowDown')) my += 1;
+    if (this.keys.has('ArrowLeft')) mx -= 1;
+    if (this.keys.has('ArrowRight')) mx += 1;
     if (mx !== 0 && my !== 0) {
       mx *= Math.SQRT1_2;
       my *= Math.SQRT1_2;
     }
 
-    // 2. Gir i Apuntat amb Teclat (Fletxes ↑↓←→ en 8 direccions, o , / . per rotació suau, o auto-gir amb WASD!)
-    let ax = 0;
-    let ay = 0;
-    if (this.keys.has('ArrowUp')) ay -= 1;
-    if (this.keys.has('ArrowDown')) ay += 1;
-    if (this.keys.has('ArrowLeft')) ax -= 1;
-    if (this.keys.has('ArrowRight')) ax += 1;
+    // 2. MIRA FLUIDA 360° CONTINUA CON WASD (¡sin saltos de 45 grados!)
+    let aimDx = 0;
+    let aimDy = 0;
+    if (this.keys.has('KeyW')) aimDy -= 1;
+    if (this.keys.has('KeyS')) aimDy += 1;
+    if (this.keys.has('KeyA')) aimDx -= 1;
+    if (this.keys.has('KeyD')) aimDx += 1;
 
-    const wmx = this.mouse.viewX + this.camera.x;
-    const wmy = this.mouse.viewY + this.camera.y;
-    let aimAngle = p ? p.aimAngle : -Math.PI / 2;
-
-    if (ax !== 0 || ay !== 0) {
-      this.mouse.active = false;
-      aimAngle = this._applyKeyboardAimAssist(p, Math.atan2(ay, ax));
-    } else if (this.keys.has('Comma') || this.keys.has('Period')) {
-      this.mouse.active = false;
-      const turnDir = (this.keys.has('Period') ? 1 : 0) - (this.keys.has('Comma') ? 1 : 0);
-      aimAngle += turnDir * 0.085;
-    } else if (this.mouse.active && this.mouse.leftDown && p) {
-      aimAngle = Math.atan2(wmy - p.y, wmx - p.x);
-    } else if (mx !== 0 || my !== 0) {
-      this.mouse.active = false;
-      // En caminar amb WASD gira automàticament en la direcció de marxa (llevat que mantinguis foc per fer strafe!)
-      const holdingFire = this.keys.has('KeyZ') || this.keys.has('KeyJ') || this.keys.has('Enter') || this.keys.has('ControlRight');
-      if (!holdingFire) {
-        aimAngle = this._applyKeyboardAimAssist(p, Math.atan2(my, mx));
+    if (p && (aimDx !== 0 || aimDy !== 0)) {
+      if (aimDx !== 0 && aimDy !== 0) {
+        aimDx *= Math.SQRT1_2;
+        aimDy *= Math.SQRT1_2;
       }
+      // Desplazar suavemente el cursor de mira alrededor del jugador en cualquier coordenada 2D libre (360° continuos)
+      const reticleSpeed = 4.3;
+      p.aimOffX += aimDx * reticleSpeed;
+      p.aimOffY += aimDy * reticleSpeed;
+      const dist = Math.hypot(p.aimOffX, p.aimOffY);
+      if (dist > 175) {
+        p.aimOffX = (p.aimOffX / dist) * 175;
+        p.aimOffY = (p.aimOffY / dist) * 175;
+      } else if (dist < 22) {
+        // Al cruzar cerca del centro sigue suavemente hacia la nueva dirección
+        p.aimOffX += aimDx * 14;
+        p.aimOffY += aimDy * 14;
+      }
+      const targetAngle = Math.atan2(p.aimOffY, p.aimOffX);
+      // Interpolación angular suave para giro sedoso sin escalones
+      p.aimAngle += angleDiff(p.aimAngle, targetAngle) * 0.42;
+    } else if (p && this.mouse.active && this.mouse.leftDown) {
+      const wx = this.mouse.viewX + this.camera.x;
+      const wy = this.mouse.viewY + this.camera.y;
+      p.aimOffX = wx - p.x;
+      p.aimOffY = wy - p.y;
+      const d = Math.hypot(p.aimOffX, p.aimOffY);
+      if (d > 175) {
+        p.aimOffX = (p.aimOffX / d) * 175;
+        p.aimOffY = (p.aimOffY / d) * 175;
+      }
+      p.aimAngle = Math.atan2(p.aimOffY, p.aimOffX);
     }
 
     const pa = this.pendingClientActions;
-    const fireHeld =
-      this.mouse.leftDown ||
-      this.keys.has('KeyZ') ||
-      this.keys.has('KeyJ') ||
-      this.keys.has('Enter') ||
-      this.keys.has('ControlRight');
+    const useHeld = this.keys.has('KeyQ') || this.mouse.leftDown;
 
     const pkt = {
-      mx, my, aimAngle,
-      mouseActive: this.mouse.active && this.mouse.leftDown,
-      worldMouseX: wmx,
-      worldMouseY: wmy,
+      mx, my,
+      aimAngle: p ? p.aimAngle : -Math.PI / 2,
+      aimOffX: p ? p.aimOffX : 0,
+      aimOffY: p ? p.aimOffY : -92,
       sprint: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
-      fireHeld,
+      useHeld,
       dash: consumePending ? pa.dash : this._consume('Space') || this._consume('KeyC'),
-      fireJust: consumePending
-        ? pa.fireJust
-        : this.mouse.leftJust || this._consume('KeyZ') || this._consume('KeyJ') || this._consume('Enter') || this._consume('ControlRight'),
-      gadgetJust: consumePending
-        ? pa.gadgetJust
-        : this.mouse.rightJust || this._consume('KeyG') || this._consume('KeyX') || this._consume('KeyK'),
+      useJust: consumePending ? pa.useJust : this._consume('KeyQ') || this.mouse.leftJust,
+      altGadgetJust: consumePending
+        ? pa.altGadgetJust
+        : this._consume('KeyG') || this._consume('KeyX') || this.mouse.rightJust,
       reload: consumePending ? pa.reload : this._consume('KeyR'),
       interact: consumePending ? pa.interact : this._consume('KeyE') || this._consume('KeyF'),
-      weaponIdx: p ? p.currentWeaponIdx : 0,
-      gadgetIdx: p ? p.gadgetIdx : 0,
+      activeSlot: p ? p.activeSlot : 0,
     };
     if (consumePending) {
-      pa.dash = pa.fireJust = pa.gadgetJust = pa.reload = pa.interact = false;
+      pa.dash = pa.useJust = pa.altGadgetJust = pa.reload = pa.interact = false;
     }
     return pkt;
   }
@@ -548,18 +709,20 @@ export class InfiltrationEngine {
   update(remoteInputsMap = null) {
     this.frame++;
 
+    // Selección de los 10 slots con teclas 1..9 y 0 (slot 10), más Tab
     if (this.state === GAME_STATE.PLAYING) {
-      if (this._consume('Tab')) this.cycleWeapon(1);
-      for (let i = 1; i <= 8; i++) {
-        if (this._consume(`Digit${i}`)) this.selectWeaponBySlot(i - 1);
+      if (this._consume('Tab')) this.cycleHotbar(1);
+      for (let i = 1; i <= 9; i++) {
+        if (this._consume(`Digit${i}`)) this.selectHotbarSlot(i - 1);
       }
-      if (this._consume('KeyQ')) this.cycleGadget();
+      if (this._consume('Digit0')) this.selectHotbarSlot(9);
     }
 
     if (this.isClientMode) {
       if (this.state === GAME_STATE.PLAYING) {
         this._updateLocalProximityPrompts();
         this._recomputeVisibleConesClient();
+        this._updateAmbientBanter();
         this._updateEffects();
         this._updateCamera();
         this.ui?.onHudUpdate(this);
@@ -597,7 +760,7 @@ export class InfiltrationEngine {
 
     if (this.state === GAME_STATE.DEFEAT) {
       this._updateEffects();
-      if (!remoteInputsMap && (this._consume('Enter') || this._consume('KeyR'))) {
+      if (!remoteInputsMap && this._consume('Enter')) {
         this.startRun(this.players.map((p) => ({ slot: p.slot, name: p.name, color: p.color })));
       }
       this._clearFrameInputs();
@@ -620,20 +783,23 @@ export class InfiltrationEngine {
       } else if (remoteInputsMap && remoteInputsMap.has(op.slot)) {
         const rIn = remoteInputsMap.get(op.slot);
         this._stepOperative(op, rIn);
-        rIn.dash = rIn.fireJust = rIn.gadgetJust = rIn.reload = rIn.interact = false;
+        rIn.dash = rIn.useJust = rIn.altGadgetJust = rIn.reload = rIn.interact = false;
       }
     }
 
     this._updateLocalProximityPrompts();
     this._updateGadgets();
+    this._updateDecoys();
     this._updateBullets();
     this._processPendingExplosions();
     this._updateEnemies();
     this._processPendingExplosions();
+    this._updateHazards();
     this._updatePickups();
     this._updateSmokes();
     if (this.frame % 12 === 0) this._updateDoors();
     this._updateAlertStatus();
+    this._updateAmbientBanter();
     this._updateEffects();
     this._updateCamera();
 
@@ -660,7 +826,7 @@ export class InfiltrationEngine {
     this.mouse.rightJust = false;
   }
 
-  // ==================== INTERACCIONS AMB MOBILIARI, PORTES I COFRES ====================
+  // ==================== INTERACCIONES (CON SALIDA DE ARMARIO ARREGLADA!) ====================
   _findInteraction(p) {
     if (p.hiddenInPropId) {
       const prop = this.level.props.find((pr) => pr.id === p.hiddenInPropId);
@@ -677,8 +843,7 @@ export class InfiltrationEngine {
     const box = this.level.lootContainers.find((b) => !b.opened && Math.hypot(b.x - p.x, b.y - p.y) <= 44);
     if (box) return { type: 'loot', target: box };
     const prop = this.level.props.find((pr) => {
-      if (pr.hp <= 0) return false;
-      if (pr.type === 'TABLE') return false;
+      if (pr.hp <= 0 || pr.type === 'TABLE') return false;
       if (pr.type !== 'WARDROBE' && pr.used) return false;
       return Math.hypot(pr.x - p.x, pr.y - p.y) <= 42;
     });
@@ -699,14 +864,26 @@ export class InfiltrationEngine {
     else if (it.type === 'prop' || it.type === 'exit_hide') this.nearbyProp = it.target;
   }
 
+  _exitWardrobe(p) {
+    p.hiddenInPropId = null;
+    // Desplazar suavemente 14px fuera del armario si está libre para que se vea salir claramente
+    const nx = p.x + Math.cos(p.aimAngle) * 14;
+    const ny = p.y + Math.sin(p.aimAngle) * 14;
+    if (!this._circleCollidesMap(nx, ny, p.radius, false)) {
+      p.x = nx;
+      p.y = ny;
+    }
+    this._sfx('dash');
+    this._addFloatingText(p.x, p.y - 18, 'SALIENDO DEL ARMARIO', '#cbd5e1');
+    this.sayPlayer(p, pickPlayerLine('EXIT_WARDROBE'), 160);
+  }
+
   _interact(p) {
     const it = this._findInteraction(p);
     if (!it) return;
 
     if (it.type === 'exit_hide') {
-      p.hiddenInPropId = null;
-      this._sfx('dash');
-      this._addFloatingText(p.x, p.y - 18, 'SORTINT DE L\'ARMARI', '#cbd5e1');
+      this._exitWardrobe(p);
       return;
     }
 
@@ -716,7 +893,7 @@ export class InfiltrationEngine {
       a.hp = Math.round(a.maxHp * 0.55);
       this._sfx('loot');
       this._spawnParticles(a.x, a.y, '#4ade80', 18, 2.6);
-      this._addFloatingText(a.x, a.y - 20, `${a.name} REANIMAT!`, '#4ade80');
+      this._addFloatingText(a.x, a.y - 20, `¡${a.name} REANIMADO!`, '#4ade80');
       return;
     }
 
@@ -724,7 +901,7 @@ export class InfiltrationEngine {
       it.target.used = true;
       this._applySaboteurBonus(p);
       const door = this.level.doors.find((d) => d.sector === it.target.sector);
-      if (door && !door.open) this._openDoor(door, 'INTERRUPTOR ACTIVAT — PORTA OBERTA');
+      if (door && !door.open) this._openDoor(door, 'INTERRUPTOR ACTIVADO — PUERTA ABIERTA');
       else this._sfx('pickup');
       return;
     }
@@ -732,9 +909,9 @@ export class InfiltrationEngine {
     if (it.type === 'door') {
       if (this.keycards > 0) {
         this.keycards--;
-        this._openDoor(it.target, "TARGETA D'ACCÉS ACCEPTADA");
+        this._openDoor(it.target, 'TARJETA DE ACCESO ACEPTADA');
       } else {
-        this._addFloatingText(it.target.x, it.target.y - 18, 'TANCADA: neteja sector, interruptor o targeta', '#f87171');
+        this._addFloatingText(it.target.x, it.target.y - 18, 'CERRADA: limpia sector, interruptor o tarjeta', '#f87171');
       }
       return;
     }
@@ -753,8 +930,9 @@ export class InfiltrationEngine {
     if (this.hasAbility(p, 'SABOTEUR_KIT')) {
       p.hp = Math.min(p.maxHp, p.hp + 25);
       const g = GADGET_ORDER[Math.floor(Math.random() * GADGET_ORDER.length)];
-      p.gadgetCharges[g]++;
-      this._addFloatingText(p.x, p.y - 28, '🔧 SABOTEJADOR: +25 HP & +1 GADGET', '#fbbf24');
+      p.gadgetCharges[g] = (p.gadgetCharges[g] ?? 0) + 1;
+      this.ensureHotbarEntry(p, 'gadget', g, false);
+      this._addFloatingText(p.x, p.y - 28, '🔧 SABOTEADOR: +25 HP & +1 OBJETO', '#fbbf24');
     }
   }
 
@@ -763,9 +941,12 @@ export class InfiltrationEngine {
       p.hiddenInPropId = prop.id;
       p.x = prop.x;
       p.y = prop.y;
+      p.vx = 0;
+      p.vy = 0;
       p.sprinting = false;
       this._sfx('dash');
-      this._addFloatingText(prop.x, prop.y - 20, '🗄️ AMAGAT A L\'ARMARI ([E] SORTIR)', '#38bdf8');
+      this._addFloatingText(prop.x, prop.y - 20, '🗄️ ESCONDIDO ([E] SALIR)', '#38bdf8');
+      this.sayPlayer(p, pickPlayerLine('ENTER_WARDROBE'), 175);
       return;
     }
 
@@ -784,29 +965,31 @@ export class InfiltrationEngine {
       }
       this._sfx('emp');
       this._applySaboteurBonus(p);
-      this._addFloatingText(prop.x, prop.y - 20, '📻 RÀDIO SABOTEJADA: ALARMA CANCEL·LADA!', '#4ade80');
+      this._addFloatingText(prop.x, prop.y - 20, '📻 ¡ALARMA CANCELADA POR RADIO!', '#4ade80');
+      this.sayPlayer(p, pickPlayerLine('RADIO_HACK'), 180);
     } else if (prop.type === 'BREAKER') {
       let count = 0;
       for (const e of this.enemies) {
         if (e.sector === prop.sector && (CAMERA_KINDS.has(e.kind) || e.kind === ENEMY_KIND.LASER)) {
-          e.empTimer = 1200; // 20 segons apagades!
+          e.empTimer = 1200;
           e.suspicion = 0;
           count++;
         }
       }
       this._sfx('emp');
       this._applySaboteurBonus(p);
-      this._addFloatingText(prop.x, prop.y - 20, `⚡ CORRENT TALLAT: ${count} CÀMERES/LÀSERS APAGATS!`, '#38bdf8');
+      this._addFloatingText(prop.x, prop.y - 20, `⚡ LUZ CORTADA: ${count} CÁMARAS APAGADAS`, '#38bdf8');
+      this.sayPlayer(p, pickPlayerLine('POWER_CUT'), 175);
     } else if (prop.type === 'DESK') {
       const roll = Math.random();
       this._sfx('loot');
       this._applySaboteurBonus(p);
       if (!this.level.mapRevealed && roll < 0.45) {
         this.level.mapRevealed = true;
-        this._addFloatingText(prop.x, prop.y - 20, '🗺️ PLÀNOLS DEL CASTELL REVELATS AL RADAR!', '#facc15');
+        this._addFloatingText(prop.x, prop.y - 20, '🗺️ ¡PLANOS DEL CASTILLO EN EL RADAR!', '#facc15');
       } else if (roll < 0.78) {
         this.keycards++;
-        this._addFloatingText(prop.x, prop.y - 20, "🔑 TARGETA D'OFICIAL TROBADA!", '#22d3ee');
+        this._addFloatingText(prop.x, prop.y - 20, '🔑 ¡TARJETA DE OFICIAL ENCONTRADA!', '#22d3ee');
       } else {
         this.grantRandomAbility(p, prop);
       }
@@ -817,12 +1000,12 @@ export class InfiltrationEngine {
         this.grantRandomAbility(p, prop);
       } else if (roll < 0.45) {
         this._spawnPickup(prop.x, prop.y + 8, 'HEALTH');
-        this._addFloatingText(prop.x, prop.y - 18, 'OBJECTE OCULT TROBAT!', '#34d399');
-      } else if (roll < 0.8) {
+        this._addFloatingText(prop.x, prop.y - 18, '¡OBJETO OCULTO!', '#34d399');
+      } else if (roll < 0.82) {
         this._spawnPickup(prop.x, prop.y + 8, 'GADGET');
-        this._addFloatingText(prop.x, prop.y - 18, 'SUBMINISTRAMENT TROBAT!', '#f97316');
+        this._addFloatingText(prop.x, prop.y - 18, '¡SUMINISTRO ENCONTRADO!', '#f97316');
       } else {
-        this._addFloatingText(prop.x, prop.y - 18, 'RES D\'INTERÈS', '#94a3b8');
+        this._addFloatingText(prop.x, prop.y - 18, 'SOLO POLVO Y TELARAÑAS', '#94a3b8');
       }
     }
   }
@@ -843,11 +1026,11 @@ export class InfiltrationEngine {
     for (const door of this.level.doors) {
       if (door.open) continue;
       const alive = this.enemies.some((e) => e.sector === door.sector && COMBATANT_KINDS.has(e.kind));
-      if (!alive) this._openDoor(door, 'SECTOR NETEJAT — PORTA OBERTA');
+      if (!alive) this._openDoor(door, 'SECTOR DESPEJADO — PUERTA ABIERTA');
     }
   }
 
-  // ==================== OPERATIU ====================
+  // ==================== OPERATIVO ====================
   _stepOperative(p, inp) {
     if (!inp || p.downed) {
       if (p) {
@@ -857,41 +1040,50 @@ export class InfiltrationEngine {
       return;
     }
 
-    // Regeneració d'Escut Cinètic (Habilitat KINETIC_SHIELD)
+    if (p.slowTimer > 0) p.slowTimer--;
+    if (p.recentKillsWindow > 0) {
+      p.recentKillsWindow--;
+      if (p.recentKillsWindow === 0) p.recentKillsCount = 0;
+    }
+
     if (this.hasAbility(p, 'KINETIC_SHIELD') && this.frame % 36 === 0 && p.armor < p.maxArmor) {
       p.armor = Math.min(p.maxArmor, p.armor + 1);
     }
 
-    // Si està amagat dins d'un armari
-    if (p.hiddenInPropId) {
-      p.stamina = Math.min(p.maxStamina, p.stamina + 0.6);
-      if (inp.interact || inp.dash || inp.fireJust) {
-        p.hiddenInPropId = null;
-        this._sfx('dash');
-      } else {
-        return;
+    // Sincronizar mira y slot
+    if (typeof inp.aimAngle === 'number') p.aimAngle = inp.aimAngle;
+    if (typeof inp.aimOffX === 'number') p.aimOffX = inp.aimOffX;
+    if (typeof inp.aimOffY === 'number') p.aimOffY = inp.aimOffY;
+    if (typeof inp.activeSlot === 'number' && inp.activeSlot >= 0 && inp.activeSlot < p.hotbar.length) {
+      p.activeSlot = inp.activeSlot;
+      if (p.hotbar[p.activeSlot].kind === 'weapon') {
+        p.lastWeaponId = p.hotbar[p.activeSlot].id;
       }
     }
 
-    if (typeof inp.weaponIdx === 'number' && inp.weaponIdx >= 0 && inp.weaponIdx < p.unlockedWeapons.length) {
-      p.currentWeaponIdx = inp.weaponIdx;
-    }
-    if (typeof inp.gadgetIdx === 'number' && inp.gadgetIdx >= 0 && inp.gadgetIdx < GADGET_ORDER.length) {
-      p.gadgetIdx = inp.gadgetIdx;
+    // ¡FIX ARMARIO!: Si está escondido dentro del armario y pulsa E (o Dash / Q), sale limpiamente y TERMINA el frame!
+    if (p.hiddenInPropId) {
+      p.stamina = Math.min(p.maxStamina, p.stamina + 0.6);
+      if (inp.interact || inp.dash || inp.useJust) {
+        this._exitWardrobe(p);
+      }
+      return;
     }
 
     if (p.dashCooldown > 0) p.dashCooldown--;
     if (p.fireCooldown > 0) p.fireCooldown--;
     if (p.gadgetCooldown > 0) p.gadgetCooldown--;
 
-    const wpn = WEAPONS[p.unlockedWeapons[p.currentWeaponIdx]] || WEAPONS.PISTOL_S;
+    const activeItem = this.getActiveSlotItem(p);
+    const activeWpnId = activeItem.kind === 'weapon' ? activeItem.id : (p.lastWeaponId || 'PISTOL_S');
+    const wpn = WEAPONS[activeWpnId] || WEAPONS.PISTOL_S;
     const reloadMult = this.hasAbility(p, 'CHRONO_REFLEX') ? 0.65 : 1.0;
 
     if (p.reloadTimer > 0) {
       p.reloadTimer--;
       if (p.reloadTimer === 0) {
         p.ammoInMag[wpn.id] = wpn.magSize;
-        this._addFloatingText(p.x, p.y - 18, 'RECARREGAT', '#e2e8f0');
+        this._addFloatingText(p.x, p.y - 18, 'RECARGADO', '#e2e8f0');
       }
     } else if (inp.reload && p.ammoInMag[wpn.id] < wpn.magSize) {
       p.reloadTimer = Math.max(12, Math.round(wpn.reloadFrames * reloadMult));
@@ -900,7 +1092,6 @@ export class InfiltrationEngine {
 
     const mx = inp.mx || 0;
     const my = inp.my || 0;
-    if (typeof inp.aimAngle === 'number') p.aimAngle = inp.aimAngle;
 
     const dashCost = this.hasAbility(p, 'CHRONO_REFLEX') ? 11 : 18;
     if (inp.dash && p.dashCooldown <= 0 && p.dashTimer <= 0 && p.stamina >= dashCost) {
@@ -915,7 +1106,6 @@ export class InfiltrationEngine {
       p.stillFrames = 0;
       this._sfx('dash');
 
-      // Habilitat TESLA_DASH: pols PEM al voltant del dash!
       if (this.hasAbility(p, 'TESLA_DASH')) {
         this.shockwaves.push({ x: p.x, y: p.y, maxR: 78, color: '#38bdf8', life: 0, maxLife: 16 });
         for (const e of this.enemies) {
@@ -940,7 +1130,6 @@ export class InfiltrationEngine {
       p.sprinting = wantsSprint;
       if (wantsSprint) {
         p.stamina = Math.max(0, p.stamina - 0.5);
-        // Botes de Vellut eliminen el soroll de córrer!
         if (!this.hasAbility(p, 'GHOST_BOOTS') && this.frame % 18 === 0) {
           this._emitSoundPulse(p.x, p.y, 92);
         }
@@ -948,13 +1137,22 @@ export class InfiltrationEngine {
         p.stamina = Math.min(p.maxStamina, p.stamina + 0.38 * p.speedMult);
       }
 
-      const speed = (wantsSprint ? 3.25 : 2.12) * p.speedMult;
-      if (mx !== 0 || my !== 0) {
-        this._moveCircleEntity(p, mx * speed, my * speed, false);
+      const slowMult = p.slowTimer > 0 ? 0.62 : 1.0;
+      const targetSpeed = (wantsSprint ? 3.25 : 2.18) * p.speedMult * slowMult;
+      // Inercia / interpolación suave para movimiento sedoso en cualquier dirección!
+      const targetVx = mx * targetSpeed;
+      const targetVy = my * targetSpeed;
+      p.vx += (targetVx - p.vx) * 0.42;
+      p.vy += (targetVy - p.vy) * 0.42;
+
+      if (Math.hypot(p.vx, p.vy) > 0.08) {
+        this._moveCircleEntity(p, p.vx, p.vy, false);
         p.walkAnim += wantsSprint ? 0.32 : 0.2;
         p.stillFrames = 0;
         p.cloaked = false;
       } else {
+        p.vx = 0;
+        p.vy = 0;
         p.stillFrames++;
         if (this.hasAbility(p, 'CHAMELEON_CLOAK') && p.stillFrames >= 55) {
           p.cloaked = true;
@@ -971,18 +1169,30 @@ export class InfiltrationEngine {
 
     if (inp.interact) this._interact(p);
 
-    if ((wpn.auto ? inp.fireHeld : inp.fireJust) && p.fireCooldown <= 0 && p.reloadTimer <= 0) {
-      if (p.ammoInMag[wpn.id] > 0) {
+    // TECLA Q: Dispara el arma activa O usa el objeto/gadget seleccionado en los slots 1..0!
+    if (activeItem.kind === 'weapon') {
+      if ((wpn.auto ? inp.useHeld : inp.useJust) && p.fireCooldown <= 0 && p.reloadTimer <= 0) {
+        if (p.ammoInMag[wpn.id] > 0) {
+          p.cloaked = false;
+          p.stillFrames = 0;
+          this._fireOperativeWeapon(p, wpn);
+        } else {
+          p.reloadTimer = Math.max(12, Math.round(wpn.reloadFrames * reloadMult));
+          this._sfx('reload');
+        }
+      }
+      // Tecla G/X opcional para lanzar rápido el primer gadget con cargas aunque tengas un arma en mano
+      if (inp.altGadgetJust && p.gadgetCooldown <= 0) {
+        const firstGad = p.hotbar.find((s) => s.kind === 'gadget' && (p.gadgetCharges[s.id] ?? 0) > 0);
+        if (firstGad) this._useSpecificGadget(p, firstGad.id);
+      }
+    } else if (activeItem.kind === 'gadget') {
+      if ((inp.useJust || inp.altGadgetJust) && p.gadgetCooldown <= 0) {
         p.cloaked = false;
         p.stillFrames = 0;
-        this._fireOperativeWeapon(p, wpn);
-      } else {
-        p.reloadTimer = Math.max(12, Math.round(wpn.reloadFrames * reloadMult));
-        this._sfx('reload');
+        this._useSpecificGadget(p, activeItem.id);
       }
     }
-
-    if (inp.gadgetJust && p.gadgetCooldown <= 0) this._useOperativeGadget(p, inp);
   }
 
   _fireOperativeWeapon(p, wpn) {
@@ -1012,11 +1222,12 @@ export class InfiltrationEngine {
         pierceShield: wpn.pierceShield || hasOptics,
         pierce: (wpn.pierce || 0) + (hasOptics && wpn.type === 'bullet' ? 1 : 0),
         incendiary: hasIncendiary,
+        empStun: wpn.type === 'tesla' ? 150 : 0,
         ownerSlot: p.slot,
         hitIds: null,
         blastRadius: wpn.blastRadius || 0,
         fromPlayer: true,
-        color: hasIncendiary && wpn.type === 'bullet' ? '#fb923c' : wpn.tracerColor,
+        color: wpn.type === 'tesla' ? '#38bdf8' : hasIncendiary && wpn.type === 'bullet' ? '#fb923c' : wpn.tracerColor,
         life: wpn.life || 52,
         maxLife: wpn.life || 52,
         traveled: 0,
@@ -1025,42 +1236,62 @@ export class InfiltrationEngine {
 
     const sfxName = {
       PISTOL_S: 'silenced', MP40: 'smg', SHOTGUN: 'shotgun', FG42: 'heavy',
-      KAR98: 'sniper', MG42: 'mg', FLAMER: 'flame', PANZER: 'rocket',
+      KAR98: 'sniper', MG42: 'mg', FLAMER: 'flame', PANZER: 'rocket', TESLA_GUN: 'emp',
     }[wpn.id];
     if (wpn.id !== 'FLAMER' || this.frame % 8 === 0) this._sfx(sfxName);
 
     if (p.slot === this.localSlot) {
-      const kick = { SHOTGUN: 3.2, FG42: 2.2, KAR98: 3.5, MG42: 1.6, PANZER: 4.5 }[wpn.id] || 0;
+      const kick = { SHOTGUN: 3.2, FG42: 2.2, KAR98: 3.5, MG42: 1.6, PANZER: 4.5, TESLA_GUN: 2.0 }[wpn.id] || 0;
       this.camera.shake = Math.max(this.camera.shake, kick);
     }
     if (this.frame % 4 === 0 || wpn.type !== 'flame') this._emitSoundPulse(p.x, p.y, wpn.noiseRadius);
     if (wpn.type !== 'flame') {
-      this._spawnParticles(p.x + Math.cos(p.aimAngle) * 15, p.y + Math.sin(p.aimAngle) * 15, '#fef08a', 3, 1.6);
+      this._spawnParticles(p.x + Math.cos(p.aimAngle) * 15, p.y + Math.sin(p.aimAngle) * 15, wpn.tracerColor, 3, 1.6);
     }
   }
 
-  _useOperativeGadget(p, inp) {
-    const gKey = GADGET_ORDER[p.gadgetIdx] || 'C4';
+  _useSpecificGadget(p, gKey) {
     const cfg = GADGETS[gKey];
+    if (!cfg) return;
     if ((p.gadgetCharges[gKey] ?? 0) <= 0) {
-      this._addFloatingText(p.x, p.y - 20, `SENSE ${gKey}`, '#f87171');
+      this._addFloatingText(p.x, p.y - 20, `SIN ${cfg.shortName}`, '#f87171');
       return;
     }
-    p.gadgetCharges[gKey]--;
-    p.gadgetCooldown = 28;
 
-    const defaultThrow = gKey === 'C4' ? 52 : gKey === 'SMOKE' ? 95 : 130;
-    let tx = p.x + Math.cos(p.aimAngle) * defaultThrow;
-    let ty = p.y + Math.sin(p.aimAngle) * defaultThrow;
-    if (inp.mouseActive && typeof inp.worldMouseX === 'number') {
-      const maxThrow = gKey === 'C4' ? 76 : 180;
-      const dx = inp.worldMouseX - p.x;
-      const dy = inp.worldMouseY - p.y;
-      const d = Math.min(maxThrow, Math.hypot(dx, dy));
-      const a = Math.atan2(dy, dx);
-      tx = p.x + Math.cos(a) * d;
-      ty = p.y + Math.sin(a) * d;
+    // Objeto instantáneo: Inyector Médico (+65 HP)
+    if (gKey === 'MED_PEN') {
+      p.gadgetCharges[gKey]--;
+      p.gadgetCooldown = 25;
+      p.hp = Math.min(p.maxHp, p.hp + 65);
+      p.slowTimer = 0;
+      this._sfx('loot');
+      this._spawnParticles(p.x, p.y, '#34d399', 16, 2.4);
+      this._addFloatingText(p.x, p.y - 20, '💉 +65 SALUD', '#34d399');
+      return;
     }
+
+    p.gadgetCharges[gKey]--;
+    p.gadgetCooldown = 26;
+
+    // Lanza directamente hacia la posición exacta de la mira WASD!
+    const maxThrow = gKey === 'C4' ? 80 : 175;
+    const aimDist = Math.min(maxThrow, Math.max(36, Math.hypot(p.aimOffX, p.aimOffY)));
+    const tx = p.x + Math.cos(p.aimAngle) * aimDist;
+    const ty = p.y + Math.sin(p.aimAngle) * aimDist;
+
+    if (gKey === 'DECOY') {
+      this.decoys.push({
+        x: tx,
+        y: ty,
+        fuse: cfg.fuseFrames,
+        radius: cfg.radius,
+        damage: cfg.damage,
+      });
+      this._sfx('pickup');
+      this.sayPlayer(p, pickPlayerLine('DUCK_THROWN'), 165);
+      return;
+    }
+
     this.thrownGadgets.push({
       kind: gKey, fromEnemy: false,
       x: p.x, y: p.y, startX: p.x, startY: p.y, targetX: tx, targetY: ty,
@@ -1069,7 +1300,68 @@ export class InfiltrationEngine {
     this._sfx(gKey === 'C4' ? 'c4plant' : 'dash');
   }
 
-  // ==================== GADGETS I EXPLOSIONS ====================
+  _updateDecoys() {
+    for (let i = this.decoys.length - 1; i >= 0; i--) {
+      const d = this.decoys[i];
+      d.fuse--;
+      if (d.fuse % 28 === 0) {
+        this._sfx('c4beep');
+        this._addFloatingText(d.x, d.y - 12, '🦆 ¡CUAC!', '#fde047');
+        // Atraer a todos los guardias cercanos hacia el patito!
+        for (const e of this.enemies) {
+          if (e.empTimer > 0 || ENEMY_DEFS[e.kind].stationary) continue;
+          if (Math.hypot(e.x - d.x, e.y - d.y) <= 240) {
+            e.aiState = 'SUSPICIOUS';
+            e.investigateX = d.x;
+            e.investigateY = d.y;
+            e.alertMemory = 200;
+            if (Math.random() < 0.35) {
+              this.sayEnemy(e, pickEnemyReaction('DECOY_LURED'), 155);
+            }
+          }
+        }
+      }
+      if (d.fuse <= 0) {
+        this._explode(d.x, d.y, d.radius, d.damage, { big: true, coreDamage: 150, color: '#fde047' });
+        this.decoys.splice(i, 1);
+      }
+    }
+  }
+
+  _updateHazards() {
+    // Nubes de gas tóxico (del Químico)
+    const gas = this.level.gasClouds;
+    for (let i = gas.length - 1; i >= 0; i--) {
+      const g = gas[i];
+      g.life--;
+      if (g.life <= 0) {
+        gas.splice(i, 1);
+        continue;
+      }
+      if (this.frame % 18 === 0) {
+        for (const op of this.players) {
+          if (op.downed || op.hiddenInPropId || op.dashTimer > 0) continue;
+          if (Math.hypot(op.x - g.x, op.y - g.y) <= g.r) {
+            this._damageOperative(op, 6);
+            op.slowTimer = Math.max(op.slowTimer, 30);
+          }
+        }
+      }
+    }
+
+    // Impactos aéreos de Mortero (con diana de aviso)
+    const strikes = this.level.mortarStrikes;
+    for (let i = strikes.length - 1; i >= 0; i--) {
+      const ms = strikes[i];
+      ms.fuse--;
+      if (ms.fuse <= 0) {
+        this._explode(ms.x, ms.y, ms.r, ms.damage, { fromEnemy: true, color: '#ef4444' });
+        strikes.splice(i, 1);
+      }
+    }
+  }
+
+  // ==================== GADGETS Y EXPLOSIONES ====================
   _updateGadgets() {
     for (let i = this.thrownGadgets.length - 1; i >= 0; i--) {
       const g = this.thrownGadgets[i];
@@ -1090,7 +1382,13 @@ export class InfiltrationEngine {
 
   _detonateGadget(g) {
     if (g.fromEnemy) {
-      this._explode(g.x, g.y, 72, g.damage || 45, { fromEnemy: true });
+      if (g.kind === 'GAS') {
+        this._sfx('smoke');
+        this.level.gasClouds.push({ x: g.x, y: g.y, r: 54, life: 360, maxLife: 360 });
+        this._spawnParticles(g.x, g.y, '#84cc16', 18, 2.2);
+      } else {
+        this._explode(g.x, g.y, 72, g.damage || 45, { fromEnemy: true });
+      }
       return;
     }
     const cfg = GADGETS[g.kind];
@@ -1106,13 +1404,14 @@ export class InfiltrationEngine {
           e.suspicion = 0;
           e.aimTimer = 0;
           affected++;
+          if (Math.random() < 0.5) this.sayEnemy(e, pickEnemyReaction('EMP_HIT'), 150);
           if (e.kind === ENEMY_KIND.DRONE) e.hp -= 26;
         } else {
           e.fireCooldown = Math.max(e.fireCooldown, 90);
           e.aimTimer = 0;
         }
       }
-      if (affected > 0) this._addFloatingText(g.x, g.y - 14, `PEM: ${affected} DESACTIVATS`, '#38bdf8');
+      if (affected > 0) this._addFloatingText(g.x, g.y - 14, `PEM: ${affected} DESACTIVADOS`, '#38bdf8');
       return;
     }
     if (g.kind === 'SMOKE') {
@@ -1122,21 +1421,22 @@ export class InfiltrationEngine {
       return;
     }
     const isC4 = g.kind === 'C4';
-    this._explode(g.x, g.y, cfg.radius, cfg.damage, { big: isC4, coreDamage: isC4 ? 190 : 115 });
+    this._explode(g.x, g.y, cfg.radius, cfg.damage, { big: isC4, coreDamage: isC4 ? 190 : 115, playerDemolition: isC4 });
   }
 
   _explode(x, y, radius, damage, opts = {}) {
-    const { fromEnemy = false, neutral = false, big = false, coreDamage = 0, color = '#f97316' } = opts;
+    const { fromEnemy = false, neutral = false, big = false, coreDamage = 0, color = '#f97316', playerDemolition = false } = opts;
     this._sfx('explosion', big || radius > 70);
     const localP = this.player;
     if (localP && Math.hypot(localP.x - x, localP.y - y) < 420) {
       this.camera.shake = Math.max(this.camera.shake, big ? 11 : 7);
     }
     this._emitSoundPulse(x, y, 300);
-    this.shockwaves.push({ x: x, y: y, maxR: radius, color, life: 0, maxLife: 20 });
+    this.shockwaves.push({ x, y, maxR: radius, color, life: 0, maxLife: 20 });
     this._spawnParticles(x, y, '#fb923c', big ? 32 : 20, 4.2);
     this._spawnParticles(x, y, '#64748b', 10, 2.0);
 
+    let brokeBrick = false;
     const r0 = Math.max(1, Math.floor((y - radius) / TILE_SIZE));
     const r1 = Math.min(this.level.rows - 2, Math.floor((y + radius) / TILE_SIZE));
     const c0 = Math.max(1, Math.floor((x - radius) / TILE_SIZE));
@@ -1150,12 +1450,18 @@ export class InfiltrationEngine {
           cell === CELL.LOW_COVER || cell === CELL.BARREL || cell === CELL.BOOKSHELF
         ) {
           this.level.hpGrid[r][c] -= damage * 1.6;
-          if (this.level.hpGrid[r][c] <= 0 || cell !== CELL.BRICK) this._destroyMapTile(r, c);
+          if (this.level.hpGrid[r][c] <= 0 || cell !== CELL.BRICK) {
+            if (cell === CELL.BRICK) brokeBrick = true;
+            this._destroyMapTile(r, c);
+          }
         }
       }
     }
 
-    // Danyar mobiliari destructible en l'explosió
+    if (brokeBrick && playerDemolition && localP && Math.random() < 0.75) {
+      this.sayPlayer(localP, pickPlayerLine('WALL_BREACH'), 165);
+    }
+
     for (const pr of this.level.props) {
       if (pr.hp > 0 && PROP_TYPES[pr.type]?.destructible && Math.hypot(pr.x - x, pr.y - y) <= radius) {
         pr.hp = 0;
@@ -1205,7 +1511,7 @@ export class InfiltrationEngine {
     }
   }
 
-  // ==================== BOTÍ I HABILITATS ====================
+  // ==================== BOTÍN Y 10 SLOTS ====================
   _openLootContainer(opener, box) {
     box.opened = true;
     this.levelSecrets++;
@@ -1215,9 +1521,7 @@ export class InfiltrationEngine {
     const bonusG = this.hasAbility(opener, 'SCAVENGER_MAGNET') ? 1 : 0;
 
     if (def.effect === 'ability') {
-      for (const op of this.players) {
-        this.grantRandomAbility(op, box);
-      }
+      for (const op of this.players) this.grantRandomAbility(op, box);
       return;
     }
 
@@ -1225,12 +1529,18 @@ export class InfiltrationEngine {
       for (const op of this.players) {
         if (!op.unlockedWeapons.includes(def.weapon)) {
           op.unlockedWeapons.push(def.weapon);
-          op.unlockedWeapons.sort((a, b) => WEAPON_ORDER.indexOf(a) - WEAPON_ORDER.indexOf(b));
         }
         op.ammoInMag[def.weapon] = WEAPONS[def.weapon].magSize;
+        this.ensureHotbarEntry(op, 'weapon', def.weapon, op === opener);
       }
-      opener.currentWeaponIdx = opener.unlockedWeapons.indexOf(def.weapon);
       opener.reloadTimer = 0;
+      this.sayPlayer(opener, pickPlayerLine('LOOT_WEAPON'), 165);
+    } else if (def.effect === 'duck') {
+      opener.gadgetCharges.DECOY = (opener.gadgetCharges.DECOY ?? 0) + 2 + bonusG;
+      this.ensureHotbarEntry(opener, 'gadget', 'DECOY', false);
+    } else if (def.effect === 'medpen') {
+      opener.gadgetCharges.MED_PEN = (opener.gadgetCharges.MED_PEN ?? 0) + 2 + bonusG;
+      this.ensureHotbarEntry(opener, 'gadget', 'MED_PEN', false);
     } else if (def.effect === 'armor') {
       opener.armor = Math.min(opener.maxArmor, opener.armor + 60);
     } else if (def.effect === 'adrenaline') {
@@ -1240,10 +1550,9 @@ export class InfiltrationEngine {
     } else if (def.effect === 'damage') {
       for (const op of this.players) op.damageMult += 0.25;
     } else if (def.effect === 'ordnance') {
-      for (const g of GADGET_ORDER) opener.gadgetCharges[g] += 2 + bonusG;
-    } else if (def.effect === 'medkit') {
-      for (const op of this.players) {
-        if (!op.downed && Math.hypot(op.x - opener.x, op.y - opener.y) < 180) op.hp = op.maxHp;
+      for (const g of ['C4', 'EMP', 'FRAG', 'SMOKE']) {
+        opener.gadgetCharges[g] = (opener.gadgetCharges[g] ?? 0) + 2 + bonusG;
+        this.ensureHotbarEntry(opener, 'gadget', g, false);
       }
     } else if (def.effect === 'vitality') {
       opener.maxHp += 25;
@@ -1269,7 +1578,6 @@ export class InfiltrationEngine {
       for (const op of this.players) {
         if (op.downed || op.hiddenInPropId) continue;
         const d = Math.hypot(op.x - pk.x, op.y - pk.y);
-        // Atracció magnètica si té l'habilitat SCAVENGER_MAGNET
         if (this.hasAbility(op, 'SCAVENGER_MAGNET') && d < 115 && d > 16) {
           pk.x += ((op.x - pk.x) / d) * 3.4;
           pk.y += ((op.y - pk.y) / d) * 3.4;
@@ -1292,7 +1600,8 @@ export class InfiltrationEngine {
       op.reloadTimer = 0;
     } else if (pk.type === 'GADGET') {
       const g = GADGET_ORDER[Math.floor(Math.random() * GADGET_ORDER.length)];
-      op.gadgetCharges[g]++;
+      op.gadgetCharges[g] = (op.gadgetCharges[g] ?? 0) + 1;
+      this.ensureHotbarEntry(op, 'gadget', g, false);
     } else if (pk.type === 'KEYCARD') {
       this.keycards++;
     } else if (pk.type === 'SKILL') {
@@ -1312,7 +1621,7 @@ export class InfiltrationEngine {
     }
   }
 
-  // ==================== PROJECTILS ====================
+  // ==================== PROYECTILES ====================
   _updateBullets() {
     const lvl = this.level;
     for (let i = this.bullets.length - 1; i >= 0; i--) {
@@ -1327,8 +1636,8 @@ export class InfiltrationEngine {
       if (b.type === 'rocket' && this.frame % 2 === 0) {
         this.particles.push({ x: b.x, y: b.y, vx: (Math.random() - 0.5) * 0.4, vy: (Math.random() - 0.5) * 0.4, size: 3, color: '#94a3b8', life: 18 });
       }
-      if (b.type === 'bullet') {
-        this.tracers.push({ x1: b.prevX, y1: b.prevY, x2: b.x, y2: b.y, color: b.color, life: 5 });
+      if (b.type === 'bullet' || b.type === 'tesla') {
+        this.tracers.push({ x1: b.prevX, y1: b.prevY, x2: b.x, y2: b.y, color: b.color, life: b.type === 'tesla' ? 7 : 5 });
       }
 
       const kill = () => this.bullets.splice(i, 1);
@@ -1383,7 +1692,7 @@ export class InfiltrationEngine {
         cell === CELL.LOW_COVER || cell === CELL.BARREL || cell === CELL.BOOKSHELF
       ) {
         if (cell === CELL.LOW_COVER && (b.type === 'flame' || b.traveled < 30)) {
-          // Passa per sobre del sac immediat
+          // Pasa sobre el saco inmediato
         } else {
           if (b.type === 'rocket') {
             boom();
@@ -1435,6 +1744,11 @@ export class InfiltrationEngine {
             hit = true;
             break;
           }
+          if (b.type === 'tesla') {
+            op.stamina = Math.max(0, op.stamina - 26);
+            op.slowTimer = Math.max(op.slowTimer, 65);
+            this._spawnParticles(op.x, op.y, '#38bdf8', 8, 2.2);
+          }
           this._damageOperative(op, b.damage);
           if (b.type === 'bullet') this._spawnParticles(b.x, b.y, '#ef4444', 5, 2.0);
           kill();
@@ -1451,13 +1765,23 @@ export class InfiltrationEngine {
     const def = ENEMY_DEFS[e.kind];
     let dmg = b.damage;
 
+    if (b.empStun && def.empable) {
+      e.empTimer = Math.max(e.empTimer, b.empStun);
+    }
+
     if (b.incendiary && !def.mech) {
+      if (e.burnTimer <= 0 && Math.random() < 0.45) {
+        this.sayEnemy(e, pickEnemyReaction('ON_FIRE'), 140);
+      }
       e.burnTimer = 150;
     }
 
     if (b.type === 'flame') {
       dmg = Math.round(dmg * (def.mech ? 0.4 : 1.5));
-      if (!def.mech) e.burnTimer = 90;
+      if (!def.mech) {
+        if (e.burnTimer <= 0 && Math.random() < 0.35) this.sayEnemy(e, pickEnemyReaction('ON_FIRE'), 140);
+        e.burnTimer = 90;
+      }
     } else if (def.shield && !b.pierceShield) {
       const incoming = Math.atan2(-b.vy, -b.vx);
       if (Math.abs(angleDiff(e.facing, incoming)) < 0.95) {
@@ -1471,7 +1795,7 @@ export class InfiltrationEngine {
     }
 
     e.hp -= dmg;
-    if (b.type !== 'flame') this._spawnParticles(b.x, b.y, def.mech ? '#fbbf24' : '#b91c1c', 4, 1.8);
+    if (b.type !== 'flame') this._spawnParticles(b.x, b.y, b.type === 'tesla' ? '#38bdf8' : def.mech ? '#fbbf24' : '#b91c1c', 4, 1.8);
 
     if (e.hp <= 0) {
       this._killEnemy(ei, b.ownerSlot);
@@ -1494,10 +1818,16 @@ export class InfiltrationEngine {
     this.levelKills++;
     this.totalKills++;
 
-    // Habilitat Sèrum Vampíric: curació per baixa!
     for (const op of this.players) {
-      if (!op.downed && (op.slot === killerSlot || killerSlot === null) && this.hasAbility(op, 'VAMPIRIC_SERUM')) {
-        op.hp = Math.min(op.maxHp, op.hp + 9);
+      if (!op.downed && (op.slot === killerSlot || killerSlot === null)) {
+        if (this.hasAbility(op, 'VAMPIRIC_SERUM')) {
+          op.hp = Math.min(op.maxHp, op.hp + 9);
+        }
+        op.recentKillsWindow = 130;
+        op.recentKillsCount++;
+        if (op.recentKillsCount === 3 && Math.random() < 0.75) {
+          this.sayPlayer(op, pickPlayerLine('MULTI_KILL'), 160);
+        }
       }
     }
 
@@ -1510,6 +1840,8 @@ export class InfiltrationEngine {
 
     if (e.kind === ENEMY_KIND.FLAMER) {
       this.pendingExplosions.push({ x: e.x, y: e.y, radius: 56, damage: 50, neutral: true, color: '#f97316' });
+    } else if (e.kind === ENEMY_KIND.CHEMIST) {
+      this.level.gasClouds.push({ x: e.x, y: e.y, r: 48, life: 260, maxLife: 260 });
     }
 
     if (e.kind === ENEMY_KIND.OFFICER) {
@@ -1533,6 +1865,7 @@ export class InfiltrationEngine {
   _damageOperative(op, amount) {
     if (op.downed || op.hiddenInPropId) return;
     if (op.slot === this.localSlot) this.camera.shake = Math.max(this.camera.shake, 4);
+    const prevHp = op.hp;
     if (op.armor > 0) {
       const absorbed = Math.min(op.armor, Math.round(amount * 0.7));
       op.armor -= absorbed;
@@ -1540,18 +1873,25 @@ export class InfiltrationEngine {
     } else {
       op.hp -= amount;
     }
+    if (prevHp >= 38 && op.hp > 0 && op.hp < 38) {
+      this.sayPlayer(op, pickPlayerLine('LOW_HP'), 165);
+    }
     if (op.hp <= 0) {
       op.hp = 0;
       op.downed = true;
-      if (this.players.length > 1) this._addFloatingText(op.x, op.y - 20, `${op.name} ABATUT!`, '#ef4444');
+      if (this.players.length > 1) this._addFloatingText(op.x, op.y - 20, `¡${op.name} CAÍDO!`, '#ef4444');
     }
   }
 
   _damageEagleCore(amount) {
     const core = this.level.eagleCore;
     if (!core.alive) return;
+    const wasAboveHalf = core.hp > core.maxHp * 0.5;
     core.hp = Math.max(0, core.hp - amount);
     this._spawnParticles(core.x, core.y, '#facc15', 6, 2.8);
+    if (wasAboveHalf && core.hp <= core.maxHp * 0.5 && core.hp > 0 && this.player) {
+      this.sayPlayer(this.player, pickPlayerLine('EAGLE_DAMAGED'), 175);
+    }
     if (core.hp <= 0) {
       core.alive = false;
       for (const [c, r] of core.tiles) {
@@ -1562,7 +1902,7 @@ export class InfiltrationEngine {
       this._sfx('explosion', true);
       this.shockwaves.push({ x: core.x, y: core.y, maxR: 160, color: '#facc15', life: 0, maxLife: 32 });
       this._spawnParticles(core.x, core.y, '#f97316', 50, 5.2);
-      this._addFloatingText(core.x, core.y - 30, "NUCLI DE L'ÀGUILA DESTRUÏT!", '#facc15');
+      this._addFloatingText(core.x, core.y - 30, '¡NÚCLEO DEL ÁGUILA DESTRUIDO!', '#facc15');
     }
   }
 
@@ -1588,7 +1928,7 @@ export class InfiltrationEngine {
     }
   }
 
-  // ==================== ALERTES ====================
+  // ==================== ALERTAS ====================
   _emitSoundPulse(x, y, radius) {
     for (const e of this.enemies) {
       if (e.empTimer > 0 || ENEMY_DEFS[e.kind].stationary) continue;
@@ -1596,10 +1936,11 @@ export class InfiltrationEngine {
       if (e.aiState === 'PATROL') {
         e.aiState = 'SUSPICIOUS';
         e.suspicion = Math.max(e.suspicion, 0.55);
+        if (Math.random() < 0.35) this.sayEnemy(e, pickEnemyReaction('SUSPICIOUS'), 155);
       }
       e.investigateX = x;
       e.investigateY = y;
-      e.alertMemory = Math.max(e.alertMemory, 240);
+      e.alertMemory = Math.max(e.alertMemory, 260);
     }
   }
 
@@ -1608,13 +1949,18 @@ export class InfiltrationEngine {
       this.levelAlarms++;
       this.totalAlarms++;
       this._sfx('alarm');
-      this._addFloatingText(ox, oy - 22, 'ALARMA ACTIVADA!', '#ef4444');
+      this._addFloatingText(ox, oy - 22, '¡ALARMA ACTIVADA!', '#ef4444');
     }
     this.alarmTimer = 600;
     const target = spotted || this._nearestStandingOperative(ox, oy);
+    let shouted = 0;
     for (const e of this.enemies) {
       if (e.empTimer > 0 || ENEMY_DEFS[e.kind].stationary) continue;
       if (Math.hypot(e.x - ox, e.y - oy) > 460) continue;
+      if (e.aiState !== 'ALERT' && shouted < 2 && Math.random() < 0.5) {
+        this.sayEnemy(e, pickEnemyReaction('ALERT'), 165);
+        shouted++;
+      }
       e.aiState = 'ALERT';
       e.suspicion = 1;
       e.alertMemory = 420;
@@ -1663,12 +2009,57 @@ export class InfiltrationEngine {
     return best;
   }
 
-  // ==================== IA ENEMIGA + 5 TIPUS DE CÀMERES ====================
+  // ==================== IA INTELIGENTE (BFS + ANTI-ATASCO + 21 CLASES) ====================
+  _navigateSmartTowards(e, tx, ty, speed, isDrone = false) {
+    let stepX = tx;
+    let stepY = ty;
+    // Si hay un muro entre el enemigo y su destino, usar BFS para rodearlo por pasillos/puertas!
+    if (!isWalkSegmentClear(this.level, e.x, e.y, tx, ty, isDrone)) {
+      const nextTile = findNextGridStep(this.level, e.x, e.y, tx, ty, isDrone);
+      if (nextTile) {
+        stepX = nextTile.x;
+        stepY = nextTile.y;
+      }
+    }
+    const ta = Math.atan2(stepY - e.y, stepX - e.x);
+    e.facing += Math.max(-0.14, Math.min(0.14, angleDiff(e.facing, ta)));
+
+    const prevX = e.x;
+    const prevY = e.y;
+    this._moveCircleEntity(e, Math.cos(ta) * speed, Math.sin(ta) * speed, isDrone);
+
+    // Detector anti-atasco: si apenas avanza en varios frames, deslizar hacia dirección despejada!
+    if (Math.hypot(e.x - prevX, e.y - prevY) < speed * 0.25) {
+      e.stuckFrames = (e.stuckFrames || 0) + 1;
+      if (e.stuckFrames > 10) {
+        const open = computeBestOpenDirection(this.level, e.x, e.y, 140);
+        this._moveCircleEntity(e, Math.cos(open.angle) * speed, Math.sin(open.angle) * speed, isDrone);
+        e.facing = open.angle;
+        if (e.aiState === 'PATROL' && e.waypoints?.length > 1) {
+          e.wpIndex = (e.wpIndex + 1) % e.waypoints.length;
+        }
+        e.stuckFrames = 0;
+      }
+    } else {
+      e.stuckFrames = 0;
+    }
+
+    // Evitar que ningún guardia quede mirando contra un muro a <24px!
+    if (this.frame % 15 === 0) {
+      const frontRay = castVisionRay(this.level, e.x, e.y, e.facing, 36);
+      if (frontRay.hit && frontRay.dist < 24) {
+        const open = computeBestOpenDirection(this.level, e.x, e.y, 160);
+        e.facing = open.angle;
+      }
+    }
+  }
+
   _updateEnemies() {
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
       if (!e) continue;
 
+      if (e.dodgeCooldown > 0) e.dodgeCooldown--;
       if (e.burnTimer > 0) {
         e.burnTimer--;
         if (this.frame % 12 === 0) {
@@ -1720,7 +2111,6 @@ export class InfiltrationEngine {
   }
 
   _aiCameraVariant(e) {
-    // Moviment físic per a Càmeres de Rail Horitzontal (↔️) i Vertical (↕️)
     if (e.kind === ENEMY_KIND.CAM_RAIL_H && typeof e.railMin === 'number') {
       e.x += e.railDir * e.railSpeed;
       if (e.x >= e.railMax) {
@@ -1729,6 +2119,13 @@ export class InfiltrationEngine {
       } else if (e.x <= e.railMin) {
         e.x = e.railMin;
         e.railDir = 1;
+      }
+      // Si en algún punto del raíl tiene un muro cerca delante, mira al lado opuesto abierto!
+      if (this.frame % 16 === 0) {
+        const rayFwd = castVisionRay(this.level, e.x, e.y, e.baseAngle, 65);
+        if (rayFwd.hit && rayFwd.dist < 32) {
+          e.baseAngle = -e.baseAngle;
+        }
       }
       e.facing = e.baseAngle + Math.sin(this.frame * 0.025 + e.phase) * 0.18;
     } else if (e.kind === ENEMY_KIND.CAM_RAIL_V && typeof e.railMin === 'number') {
@@ -1740,12 +2137,16 @@ export class InfiltrationEngine {
         e.y = e.railMin;
         e.railDir = 1;
       }
+      if (this.frame % 16 === 0) {
+        const rayFwd = castVisionRay(this.level, e.x, e.y, e.baseAngle, 65);
+        if (rayFwd.hit && rayFwd.dist < 32) {
+          e.baseAngle = e.baseAngle === 0 ? Math.PI : 0;
+        }
+      }
       e.facing = e.baseAngle + Math.sin(this.frame * 0.025 + e.phase) * 0.18;
     } else if (e.kind === ENEMY_KIND.CAM_ROT360) {
-      // Far rotatori continu 360°
       e.facing = (e.facing + e.rotSpeed) % (Math.PI * 2);
     } else if (e.kind === ENEMY_KIND.CAM_360) {
-      // Dom 360° amb pols rítmic (190 frames actiu, 110 frames recarregant sensor)
       const cycle = (this.frame + Math.floor(e.phase * 40)) % 300;
       e.domeActive = cycle < 190;
       if (!e.domeActive) {
@@ -1786,7 +2187,7 @@ export class InfiltrationEngine {
       if (distToSegment(op.x, op.y, e.x, e.y, e.x2, e.y2) < op.radius + 1) {
         if (e.tripCooldown <= 0) {
           this._triggerSectorAlarm(op.x, op.y, op);
-          this._addFloatingText(op.x, op.y - 24, 'LÀSER TALLAT!', '#ef4444');
+          this._addFloatingText(op.x, op.y - 24, '¡LÁSER CORTADO!', '#ef4444');
         }
         e.tripCooldown = 120;
       }
@@ -1839,28 +2240,68 @@ export class InfiltrationEngine {
     const close = n && Math.hypot(n.x - e.x, n.y - e.y) <= range && hasDirectLineOfSight(this.level, e.x, e.y, n.x, n.y);
     if (n && (close || this.alarmTimer > 0)) {
       e.aiState = 'ALERT';
-      const ta = Math.atan2(n.y - e.y, n.x - e.x);
-      const moveA = ta + Math.sin(this.frame * 0.14 + i) * 0.45;
-      e.facing = ta;
       const dist = Math.hypot(n.x - e.x, n.y - e.y);
-      const spd = dist > 72 ? 2.45 : 1.1;
-      this._moveCircleEntity(e, Math.cos(moveA) * spd, Math.sin(moveA) * spd, true);
       if (close) {
+        const ta = Math.atan2(n.y - e.y, n.x - e.x);
+        const moveA = ta + Math.sin(this.frame * 0.14 + i) * 0.45;
+        e.facing = ta;
+        const spd = dist > 72 ? 2.45 : 1.1;
+        this._moveCircleEntity(e, Math.cos(moveA) * spd, Math.sin(moveA) * spd, true);
         e.fireCooldown--;
         if (e.fireCooldown <= 0) {
           this._fireEnemyProjectile(e, { speed: 7.6, damage: 8, color: '#38bdf8' });
           e.fireCooldown = 32;
         }
+      } else {
+        this._navigateSmartTowards(e, n.x, n.y, 2.2, true);
       }
     } else {
       e.aiState = 'PATROL';
-      this._followWaypoints(e, ENEMY_DEFS.DRONE.speed, true);
+      this._followWaypointsSmart(e, ENEMY_DEFS.DRONE.speed, true);
     }
     e.visionPoly = [];
   }
 
   _aiSoldier(e) {
     const def = ENEMY_DEFS[e.kind];
+
+    // Habilidad pasiva del MÉDICO: buscar aliados humanos heridos cerca y curarlos!
+    if (e.kind === ENEMY_KIND.MEDIC) {
+      e.altCooldown--;
+      const wounded = this.enemies.find(
+        (ally) =>
+          ally !== e &&
+          !ENEMY_DEFS[ally.kind].mech &&
+          !ENEMY_DEFS[ally.kind].stationary &&
+          ally.hp < ally.maxHp * 0.8 &&
+          Math.hypot(ally.x - e.x, ally.y - e.y) < 220
+      );
+      if (wounded && e.altCooldown <= 0) {
+        const dW = Math.hypot(wounded.x - e.x, wounded.y - e.y);
+        if (dW > 42) {
+          this._navigateSmartTowards(e, wounded.x, wounded.y, def.alertSpeed, false);
+        } else {
+          wounded.hp = Math.min(wounded.maxHp, wounded.hp + 40);
+          e.altCooldown = 140;
+          this._spawnParticles(wounded.x, wounded.y, '#4ade80', 12, 2.0);
+          this.tracers.push({ x1: e.x, y1: e.y, x2: wounded.x, y2: wounded.y, color: '#4ade80', life: 12 });
+          this.sayEnemy(e, pickEnemyReaction('MEDIC_CAST'), 145);
+          if (Math.random() < 0.6) this.sayEnemy(wounded, pickEnemyReaction('HEALED'), 145);
+        }
+      }
+    }
+
+    // Habilidad pasiva del INGENIERO: reparar cámaras/torretas con PEM cercanas
+    if (e.kind === ENEMY_KIND.ENGINEER && this.frame % 20 === 0) {
+      const empAlly = this.enemies.find(
+        (ally) => ally.empTimer > 0 && Math.hypot(ally.x - e.x, ally.y - e.y) < 110
+      );
+      if (empAlly) {
+        empAlly.empTimer = 0;
+        this._spawnParticles(empAlly.x, empAlly.y, '#facc15', 8, 1.8);
+      }
+    }
+
     let seen;
     if (e.kind === ENEMY_KIND.DOG) {
       seen = null;
@@ -1877,22 +2318,27 @@ export class InfiltrationEngine {
       seen = this._findVisibleOperativeInCone(e);
     }
 
-    const baseRate = { OFFICER: 0.07, SNIPER: 0.065, DOG: 0.1 }[e.kind] || 0.055;
+    const baseRate = { OFFICER: 0.07, SNIPER: 0.065, DOG: 0.1, ASSASSIN: 0.08 }[e.kind] || 0.055;
     if (seen) {
       const detMult = this.hasAbility(seen, 'GHOST_BOOTS') ? 0.75 : 1.0;
       const prev = e.suspicion;
       e.suspicion = Math.min(1, e.suspicion + baseRate * detMult);
-      if (prev < 0.25 && e.suspicion >= 0.25) this._sfx(e.kind === ENEMY_KIND.DOG ? 'bark' : 'suspicion');
+      if (prev < 0.25 && e.suspicion >= 0.25) {
+        this._sfx(e.kind === ENEMY_KIND.DOG ? 'bark' : 'suspicion');
+        if (Math.random() < 0.5) this.sayEnemy(e, pickEnemyReaction('SUSPICIOUS'), 150);
+      }
       e.investigateX = seen.x;
       e.investigateY = seen.y;
       e.alertMemory = 340;
-      const threshold = e.kind === ENEMY_KIND.OFFICER ? 0.6 : 1;
+      const threshold = e.kind === ENEMY_KIND.OFFICER || e.kind === ENEMY_KIND.ASSASSIN ? 0.6 : 1;
       if (e.suspicion >= threshold) {
         if (e.aiState !== 'ALERT') {
           e.aiState = 'ALERT';
           if (e.kind === ENEMY_KIND.DOG) {
             this._sfx('bark');
             this._emitSoundPulse(e.x, e.y, 260);
+          } else if (Math.random() < 0.65) {
+            this.sayEnemy(e, pickEnemyReaction('ALERT'), 165);
           }
           this._triggerSectorAlarm(e.x, e.y, seen);
         }
@@ -1903,6 +2349,9 @@ export class InfiltrationEngine {
       e.alertMemory--;
       e.aimTimer = 0;
       if (e.alertMemory === 0) {
+        if (e.aiState === 'ALERT' && Math.random() < 0.45) {
+          this.sayEnemy(e, pickEnemyReaction('LOST_TARGET'), 165);
+        }
         e.aiState = 'PATROL';
         e.suspicion = 0;
       }
@@ -1911,30 +2360,69 @@ export class InfiltrationEngine {
     }
 
     if (e.aiState === 'ALERT') {
-      const ta = Math.atan2(e.investigateY - e.y, e.investigateX - e.x);
-      const turn = { SNIPER: 0.07, DOG: 0.3 }[e.kind] || 0.12;
-      e.facing += Math.max(-turn, Math.min(turn, angleDiff(e.facing, ta)));
       const dist = Math.hypot(e.investigateX - e.x, e.investigateY - e.y);
       if (seen) {
+        const ta = Math.atan2(seen.y - e.y, seen.x - e.x);
+        const turn = { SNIPER: 0.07, DOG: 0.3, ASSASSIN: 0.2 }[e.kind] || 0.13;
+        e.facing += Math.max(-turn, Math.min(turn, angleDiff(e.facing, ta)));
         this._soldierEngage(e, def, seen, dist, ta);
-      } else if (dist > 18 && e.kind !== ENEMY_KIND.SNIPER) {
-        this._moveCircleEntity(e, Math.cos(ta) * def.alertSpeed, Math.sin(ta) * def.alertSpeed, false);
+      } else if (dist > 20 && e.kind !== ENEMY_KIND.SNIPER) {
+        // ¡Navega con BFS por los pasillos y puertas sin quedarse atascado contra muros!
+        this._navigateSmartTowards(e, e.investigateX, e.investigateY, def.alertSpeed, false);
+      } else if (e.kind === ENEMY_KIND.MORTAR && this.alarmTimer > 0) {
+        // El Artillero de Mortero puede bombardear por encima del muro si la alarma está activa!
+        const n = this._nearestStandingOperative(e.x, e.y);
+        if (n && Math.hypot(n.x - e.x, n.y - e.y) < 270) {
+          this._tryMortarBarrage(e, n);
+        }
       }
     } else if (e.aiState === 'SUSPICIOUS') {
-      const ta = Math.atan2(e.investigateY - e.y, e.investigateX - e.x);
-      e.facing += Math.max(-0.09, Math.min(0.09, angleDiff(e.facing, toInvOr(ta))));
-      if (Math.hypot(e.investigateX - e.x, e.investigateY - e.y) > 20 && e.kind !== ENEMY_KIND.SNIPER) {
-        this._moveCircleEntity(e, Math.cos(ta) * def.speed, Math.sin(ta) * def.speed, false);
+      const dist = Math.hypot(e.investigateX - e.x, e.investigateY - e.y);
+      if (dist > 20 && e.kind !== ENEMY_KIND.SNIPER) {
+        this._navigateSmartTowards(e, e.investigateX, e.investigateY, def.speed, false);
+      } else {
+        // Al llegar al punto sospechoso, mirar alrededor hacia zonas abiertas
+        e.facing += 0.035;
       }
     } else {
-      this._followWaypoints(e, def.speed, false);
+      this._followWaypointsSmart(e, def.speed, false);
     }
 
     if (e.kind === ENEMY_KIND.DOG) e.visionPoly = [];
     else this._computeCone(e, 16);
   }
 
+  _tryMortarBarrage(e, op) {
+    e.fireCooldown--;
+    if (e.fireCooldown <= 0) {
+      const tx = op.x + (Math.random() - 0.5) * 34;
+      const ty = op.y + (Math.random() - 0.5) * 34;
+      this.level.mortarStrikes.push({
+        x: tx,
+        y: ty,
+        r: 54,
+        fuse: 82,
+        maxFuse: 82,
+        damage: Math.round(38 * e.dmgMult),
+      });
+      this._sfx('rocket');
+      if (Math.random() < 0.6) this.sayEnemy(e, pickEnemyReaction('MORTAR_FIRE'), 145);
+      e.fireCooldown = 165;
+    }
+  }
+
   _soldierEngage(e, def, op, dist, toTarget) {
+    // Esquiva lateral rápida del Cazador Sombra (ASSASSIN) si le apuntan de frente!
+    if (e.kind === ENEMY_KIND.ASSASSIN && e.dodgeCooldown <= 0) {
+      const playerAimAtMe = Math.abs(angleDiff(op.aimAngle, Math.atan2(e.y - op.y, e.x - op.x))) < 0.25;
+      if (playerAimAtMe && dist < 170) {
+        const sideA = toTarget + (Math.random() < 0.5 ? Math.PI / 2 : -Math.PI / 2);
+        this._moveCircleEntity(e, Math.cos(sideA) * 18, Math.sin(sideA) * 18, false);
+        this.afterimages.push({ x: e.x, y: e.y, life: 10, maxLife: 10 });
+        e.dodgeCooldown = 95;
+      }
+    }
+
     if (e.kind === ENEMY_KIND.DOG) {
       const wob = Math.sin(this.frame * 0.3 + e.phase) * 0.3;
       if (dist > e.radius + op.radius + 2) {
@@ -1963,6 +2451,7 @@ export class InfiltrationEngine {
     const m = e.dmgMult;
     switch (e.kind) {
       case ENEMY_KIND.PATROL:
+      case ENEMY_KIND.MEDIC:
         if (e.fireCooldown <= 0) {
           this._fireEnemyProjectile(e, { speed: 7.6, damage: 10 * m, color: '#fca5a5' });
           e.fireCooldown = 34;
@@ -1986,6 +2475,71 @@ export class InfiltrationEngine {
           e.burstLeft--;
           e.fireCooldown = e.burstLeft > 0 ? 5 : 38;
           if (e.burstLeft <= 0) e.burstLeft = 3;
+        }
+        break;
+      case ENEMY_KIND.ASSASSIN:
+        if (e.fireCooldown <= 0) {
+          this._fireEnemyProjectile(e, { speed: 10.5, damage: 9 * m, color: '#a7f3d0', spread: 0.05, silent: true });
+          this._sfx('silenced');
+          e.burstLeft--;
+          e.fireCooldown = e.burstLeft > 0 ? 4 : 32;
+          if (e.burstLeft <= 0) e.burstLeft = 3;
+        }
+        break;
+      case ENEMY_KIND.TESLA_TROOPER:
+        if (dist <= 165 && e.fireCooldown <= 0) {
+          this._fireEnemyProjectile(e, { type: 'tesla', speed: 10.5, damage: 11 * m, color: '#38bdf8', spread: 0.06, life: 22, silent: true });
+          this._sfx('emp');
+          e.fireCooldown = 28;
+        }
+        break;
+      case ENEMY_KIND.CHEMIST:
+        e.altCooldown--;
+        if (e.altCooldown <= 0 && dist < 210) {
+          this.thrownGadgets.push({
+            kind: 'GAS', fromEnemy: true,
+            x: e.x, y: e.y, startX: e.x, startY: e.y,
+            targetX: op.x + (Math.random() - 0.5) * 24,
+            targetY: op.y + (Math.random() - 0.5) * 24,
+            travelProgress: 0, fuse: 24, maxFuse: 24,
+          });
+          e.altCooldown = 165;
+        } else if (e.fireCooldown <= 0) {
+          this._fireEnemyProjectile(e, { speed: 7.5, damage: 8 * m, color: '#bef264' });
+          e.fireCooldown = 38;
+        }
+        break;
+      case ENEMY_KIND.MORTAR:
+        this._tryMortarBarrage(e, op);
+        break;
+      case ENEMY_KIND.ENGINEER:
+        e.altCooldown--;
+        if (e.altCooldown <= 0) {
+          const activeDrones = this.enemies.filter((d) => d.kind === ENEMY_KIND.DRONE && d.sector === e.sector).length;
+          if (activeDrones < 3) {
+            this.enemies.push({
+              id: `edrn_${this.depth}_${this._spawnedDroneSeq++}`,
+              kind: ENEMY_KIND.DRONE,
+              sector: e.sector,
+              x: e.x, y: e.y,
+              radius: 9,
+              hp: 32, maxHp: 32,
+              fov: Math.PI * 2, viewRange: 145,
+              baseAngle: e.facing, facing: e.facing,
+              waypoints: [{ x: e.x, y: e.y }, { x: op.x, y: op.y }],
+              wpIndex: 0,
+              suspicion: 1, aiState: 'ALERT', alertMemory: 360,
+              investigateX: op.x, investigateY: op.y,
+              fireCooldown: 20, empTimer: 0, burnTimer: 0,
+              visionPoly: [], dmgMult: m, phase: 0,
+            });
+            this._sfx('c4plant');
+            this.sayEnemy(e, pickEnemyReaction('ENGINEER_DRONE'), 150);
+          }
+          e.altCooldown = 260;
+        } else if (e.fireCooldown <= 0) {
+          this._fireEnemyProjectile(e, { speed: 7.8, damage: 9 * m, color: '#fca5a5' });
+          e.fireCooldown = 36;
         }
         break;
       case ENEMY_KIND.FLAMER:
@@ -2021,11 +2575,11 @@ export class InfiltrationEngine {
         e.altCooldown--;
         if (e.altCooldown <= 0 && dist < 240) {
           const err = 18;
-          const tx = op.x + (Math.random() - 0.5) * err * 2;
-          const ty = op.y + (Math.random() - 0.5) * err * 2;
           this.thrownGadgets.push({
             kind: 'FRAG', fromEnemy: true, damage: 45 * m,
-            x: e.x, y: e.y, startX: e.x, startY: e.y, targetX: tx, targetY: ty,
+            x: e.x, y: e.y, startX: e.x, startY: e.y,
+            targetX: op.x + (Math.random() - 0.5) * err * 2,
+            targetY: op.y + (Math.random() - 0.5) * err * 2,
             travelProgress: 0, fuse: 55, maxFuse: 55,
           });
           e.altCooldown = 170;
@@ -2093,20 +2647,23 @@ export class InfiltrationEngine {
     }
   }
 
-  _followWaypoints(e, speed, isDrone) {
-    if (!e.waypoints || e.waypoints.length === 0) return;
+  _followWaypointsSmart(e, speed, isDrone) {
+    if (!e.waypoints || e.waypoints.length <= 1) {
+      // Si es un guardia estacionado en una sala pequeña, vigila girando suavemente hacia la zona abierta
+      if (this.frame % 90 === 0) {
+        const open = computeBestOpenDirection(this.level, e.x, e.y, 180);
+        e.baseAngle = open.angle;
+      }
+      const target = e.baseAngle + Math.sin(this.frame * 0.015 + e.phase) * 0.45;
+      e.facing += Math.max(-0.04, Math.min(0.04, angleDiff(e.facing, target)));
+      return;
+    }
     const wp = e.waypoints[e.wpIndex % e.waypoints.length];
-    const dx = wp.x - e.x;
-    const dy = wp.y - e.y;
-    if (Math.hypot(dx, dy) < 8) {
+    if (Math.hypot(wp.x - e.x, wp.y - e.y) < 10) {
       e.wpIndex = (e.wpIndex + 1) % e.waypoints.length;
       return;
     }
-    const ta = Math.atan2(dy, dx);
-    e.facing += Math.max(-0.08, Math.min(0.08, angleDiff(e.facing, ta)));
-    if (!this._moveCircleEntity(e, Math.cos(ta) * speed, Math.sin(ta) * speed, isDrone)) {
-      e.wpIndex = (e.wpIndex + 1) % e.waypoints.length;
-    }
+    this._navigateSmartTowards(e, wp.x, wp.y, speed, isDrone);
   }
 
   _moveCircleEntity(ent, vx, vy, isDrone) {
@@ -2142,7 +2699,6 @@ export class InfiltrationEngine {
         if (dx * dx + dy * dy < radius * radius) return true;
       }
     }
-    // Col·lisió amb mobiliari sòlid (taules, escriptoris, lliteres, estàtues) per a unitats terrestres
     if (!isDrone) {
       for (const pr of this.level.props) {
         if (pr.hp <= 0 || !PROP_TYPES[pr.type]?.blocksMove) continue;
@@ -2168,7 +2724,7 @@ export class InfiltrationEngine {
     this.globalAlert = anyAlert ? ALERT_STATE.ALARM : anySusp ? ALERT_STATE.SUSPICIOUS : ALERT_STATE.HIDDEN;
   }
 
-  // ==================== EFECTES ====================
+  // ==================== EFECTOS ====================
   _spawnParticles(x, y, color, count, maxSpeed) {
     if (this.particles.length > 900) return;
     for (let i = 0; i < count; i++) {
@@ -2223,8 +2779,8 @@ export class InfiltrationEngine {
   _updateCamera() {
     const p = this.player;
     if (!p) return;
-    const tx = Math.max(0, Math.min(this.level.widthPx - VIEW_W, p.x + Math.cos(p.aimAngle) * 34 - VIEW_W / 2));
-    const ty = Math.max(0, Math.min(this.level.heightPx - VIEW_H, p.y + Math.sin(p.aimAngle) * 28 - VIEW_H / 2));
+    const tx = Math.max(0, Math.min(this.level.widthPx - VIEW_W, p.x + p.aimOffX * 0.28 - VIEW_W / 2));
+    const ty = Math.max(0, Math.min(this.level.heightPx - VIEW_H, p.y + p.aimOffY * 0.28 - VIEW_H / 2));
     this.camera.x += (tx - this.camera.x) * 0.14;
     this.camera.y += (ty - this.camera.y) * 0.14;
   }
@@ -2239,7 +2795,7 @@ export class InfiltrationEngine {
     return core.alive ? { type: 'eagle', x: core.x, y: core.y } : null;
   }
 
-  // ==================== XARXA (HOST -> CLIENTS) ====================
+  // ==================== RED P2P ====================
   buildNetworkSnapshot(fullHistory = false) {
     const sfxOut = this.netSfxQueue.splice(0, this.netSfxQueue.length);
     const bt = fullHistory ? this.brokenTileHistory : this.brokenTileHistory.slice(this._btSentIdx);
@@ -2270,17 +2826,28 @@ export class InfiltrationEngine {
       pr: this.level.props.map((p) => (p.hp <= 0 ? 2 : p.used ? 1 : 0)),
       pk: this.level.pickups.map((p) => ({ id: p.id, x: Math.round(p.x), y: Math.round(p.y), type: p.type })),
       sm: this.level.smokes.map((s) => ({ x: Math.round(s.x), y: Math.round(s.y), r: s.r, life: s.life, maxLife: s.maxLife })),
+      gc: this.level.gasClouds.map((g) => ({ x: Math.round(g.x), y: Math.round(g.y), r: g.r, life: g.life })),
+      ms: this.level.mortarStrikes.map((m) => ({ x: Math.round(m.x), y: Math.round(m.y), r: m.r, fuse: m.fuse, maxFuse: m.maxFuse })),
+      dc: this.decoys.map((d) => ({ x: Math.round(d.x), y: Math.round(d.y) })),
+      sb: this.speechBubbles.map((b) => ({ sid: b.speakerId, x: Math.round(b.x), y: Math.round(b.y), text: b.text, st: b.style })),
       pl: this.players.map((p) => ({
         slot: p.slot, name: p.name, color: p.color,
-        x: r1(p.x), y: r1(p.y), aimAngle: Math.round(p.aimAngle * 100) / 100,
+        x: r1(p.x), y: r1(p.y),
+        aimAngle: Math.round(p.aimAngle * 100) / 100,
+        aimOffX: Math.round(p.aimOffX),
+        aimOffY: Math.round(p.aimOffY),
         hp: p.hp, maxHp: p.maxHp, armor: p.armor, maxArmor: p.maxArmor,
         stamina: Math.round(p.stamina), maxStamina: p.maxStamina,
         inBush: p.inBush, downed: p.downed, cloaked: p.cloaked,
         hiddenInPropId: p.hiddenInPropId,
         abilities: p.abilities,
         reloadTimer: p.reloadTimer,
-        unlockedWeapons: p.unlockedWeapons, currentWeaponIdx: p.currentWeaponIdx,
-        ammoInMag: p.ammoInMag, gadgetIdx: p.gadgetIdx, gadgetCharges: p.gadgetCharges,
+        hotbar: p.hotbar,
+        activeSlot: p.activeSlot,
+        lastWeaponId: p.lastWeaponId,
+        unlockedWeapons: p.unlockedWeapons,
+        ammoInMag: p.ammoInMag,
+        gadgetCharges: p.gadgetCharges,
       })),
       en: this.enemies
         .filter((e) => near(e.x, e.y, 640))
@@ -2296,7 +2863,7 @@ export class InfiltrationEngine {
       bu: this.bullets
         .filter((b) => near(b.x, b.y, 520))
         .map((b) => ({
-          t: b.type === 'flame' ? 'f' : b.type === 'rocket' ? 'r' : 'b',
+          t: b.type === 'flame' ? 'f' : b.type === 'rocket' ? 'r' : b.type === 'tesla' ? 'e' : 'b',
           x: Math.round(b.x), y: Math.round(b.y), px: Math.round(b.prevX), py: Math.round(b.prevY),
           c: b.color, a: b.type === 'flame' ? Math.round((1 - b.life / b.maxLife) * 100) / 100 : 0,
         })),
@@ -2363,17 +2930,38 @@ export class InfiltrationEngine {
     });
     lvl.pickups = snap.pk || [];
     lvl.smokes = snap.sm || [];
+    lvl.gasClouds = snap.gc || [];
+    lvl.mortarStrikes = snap.ms || [];
+    this.decoys = snap.dc || [];
+    if (Array.isArray(snap.sb)) {
+      this.speechBubbles = snap.sb.map((b) => ({
+        speakerId: b.sid,
+        x: b.x,
+        y: b.y,
+        text: b.text,
+        style: b.st,
+        life: 12,
+        maxLife: 12,
+      }));
+    }
 
     const local = this.player;
-    const localW = local ? local.currentWeaponIdx : 0;
-    const localG = local ? local.gadgetIdx : 0;
+    const localSlotSel = local ? local.activeSlot : 0;
+    const localOffX = local ? local.aimOffX : 0;
+    const localOffY = local ? local.aimOffY : -92;
+    const localAim = local ? local.aimAngle : -Math.PI / 2;
+
     this.players = snap.pl.map((sp) => {
       const isLocal = sp.slot === this.localSlot;
       return {
         ...sp,
+        vx: 0,
+        vy: 0,
         radius: 10,
-        currentWeaponIdx: isLocal && localW < sp.unlockedWeapons.length ? localW : sp.currentWeaponIdx,
-        gadgetIdx: isLocal ? localG : sp.gadgetIdx,
+        aimOffX: isLocal ? localOffX : sp.aimOffX,
+        aimOffY: isLocal ? localOffY : sp.aimOffY,
+        aimAngle: isLocal ? localAim : sp.aimAngle,
+        activeSlot: isLocal && localSlotSel < sp.hotbar.length ? localSlotSel : sp.activeSlot,
       };
     });
 
@@ -2386,10 +2974,10 @@ export class InfiltrationEngine {
       visionPoly: [],
     }));
     this.bullets = snap.bu.map((b) => ({
-      type: b.t === 'f' ? 'flame' : b.t === 'r' ? 'rocket' : 'bullet',
+      type: b.t === 'f' ? 'flame' : b.t === 'r' ? 'rocket' : b.t === 'e' ? 'tesla' : 'bullet',
       x: b.x, y: b.y, vx: b.x - b.px, vy: b.y - b.py, age: b.a, color: b.c,
     }));
-    this.tracers = snap.bu.filter((b) => b.t === 'b').map((b) => ({ x1: b.px, y1: b.py, x2: b.x, y2: b.y, color: b.c, life: 3 }));
+    this.tracers = snap.bu.filter((b) => b.t === 'b' || b.t === 'e').map((b) => ({ x1: b.px, y1: b.py, x2: b.x, y2: b.y, color: b.c, life: 3 }));
     this.thrownGadgets = snap.tg.map((g) => ({ kind: g.kind, fromEnemy: g.fe === 1, x: g.x, y: g.y, travelProgress: g.tp }));
     this.shockwaves = snap.shw;
     this.floatingTexts = snap.ft.map((f) => ({ ...f, life: 10 }));
@@ -2397,8 +2985,4 @@ export class InfiltrationEngine {
     if (Array.isArray(snap.sfx)) for (const [name, arg] of snap.sfx) this._invokeSfx(name, arg);
     if (prevState !== this.state) this.ui?.onStateChange(this);
   }
-}
-
-function toInvOr(a) {
-  return a;
 }

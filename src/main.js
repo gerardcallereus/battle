@@ -1,5 +1,13 @@
 import { sfx } from './infiltration/audio.js';
-import { ABILITIES, ALERT_STATE, BIOMES, VIEW_H, VIEW_W } from './infiltration/config.js';
+import {
+  ABILITIES,
+  ALERT_STATE,
+  BIOMES,
+  GADGETS,
+  VIEW_H,
+  VIEW_W,
+  WEAPONS,
+} from './infiltration/config.js';
 import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js';
 import { NetworkRoomManager } from './infiltration/network.js';
 import { InfiltrationRenderer } from './infiltration/renderer.js';
@@ -15,14 +23,16 @@ const BIOME_ICONS = {
 };
 
 const BIOME_SHORT = {
-  FOREST: 'Bosc Negre',
+  FOREST: 'Selva Negra',
   SNOW: 'Glacial',
-  DESERT: 'Desert',
-  JUNGLE: 'Selva',
-  MOUNTAIN: 'Muntanya',
-  EARTH: 'Trinxeres',
+  DESERT: 'Desierto',
+  JUNGLE: 'Jungla',
+  MOUNTAIN: 'Montaña',
+  EARTH: 'Trincheras',
   CASTLE: 'Imperial',
 };
+
+const SLOT_KEY_LABELS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
 
 const canvas = document.getElementById('gameCanvas');
 const levelPill = document.getElementById('levelPill');
@@ -36,15 +46,7 @@ const stamBar = document.getElementById('stamBar');
 const abilityStrip = document.getElementById('abilityStrip');
 const weaponName = document.getElementById('weaponName');
 const weaponAmmo = document.getElementById('weaponAmmo');
-
-const btnC4 = document.getElementById('btnC4');
-const btnEMP = document.getElementById('btnEMP');
-const btnFRAG = document.getElementById('btnFRAG');
-const btnSMOKE = document.getElementById('btnSMOKE');
-const cntC4 = document.getElementById('cntC4');
-const cntEMP = document.getElementById('cntEMP');
-const cntFRAG = document.getElementById('cntFRAG');
-const cntSMOKE = document.getElementById('cntSMOKE');
+const hotbarStrip = document.getElementById('hotbarStrip');
 const muteBtn = document.getElementById('muteBtn');
 
 const briefingModal = document.getElementById('briefingModal');
@@ -83,6 +85,24 @@ let net = null;
 let needFullHistoryBroadcast = false;
 let renderedAbilitiesKey = '';
 
+// Construir los 10 botones del cinturón táctico (teclas 1..9 y 0)
+const hotbarButtons = [];
+for (let i = 0; i < 10; i++) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'hotbar-slot empty-slot';
+  btn.dataset.slot = String(i);
+  btn.innerHTML = `
+    <span class="slot-key">${SLOT_KEY_LABELS[i]}</span>
+    <span class="slot-body">
+      <span class="slot-label">—</span>
+      <span class="slot-count">Vacío</span>
+    </span>
+  `;
+  hotbarStrip.appendChild(btn);
+  hotbarButtons.push(btn);
+}
+
 function setNetMessage(msg, isError = false) {
   netStatusMsg.textContent = msg;
   netStatusMsg.classList.toggle('error', isError);
@@ -96,11 +116,11 @@ function renderRosterUI(roster, localSlot) {
     li.className = 'roster-item';
     const tags = [];
     if (member.isHost) tags.push('HOST');
-    if (member.slot === localSlot) tags.push('TU');
+    if (member.slot === localSlot) tags.push('TÚ');
     const tagStr = tags.length > 0 ? ` (${tags.join(' · ')})` : '';
     li.innerHTML = `
       <span><span class="roster-dot" style="background:${member.color}"></span><strong>${member.name}</strong>${tagStr}</span>
-      <span style="color:#94a3b8">Operatiu #${member.slot + 1}</span>
+      <span style="color:#94a3b8">Operativo #${member.slot + 1}</span>
     `;
     rosterList.appendChild(li);
   }
@@ -126,22 +146,22 @@ const uiCallbacks = {
       const secs = (eng.levelFrames / 60).toFixed(1);
       const nextSeed = eng.levelSeedFor(eng.depth + 1);
       const nextBiome = BIOMES[((nextSeed % BIOMES.length) + eng.depth) % BIOMES.length];
-      clearTitle.innerHTML = `INCURSIÓ ${eng.depth} <span>COMPLETADA!</span>`;
-      clearNextBiome.textContent = `Següent destí: ${BIOME_ICONS[nextBiome.id] || '🏰'} ${nextBiome.name} (${nextBiome.subtitle})`;
+      clearTitle.innerHTML = `¡INCURSIÓN ${eng.depth} <span>COMPLETADA!</span>`;
+      clearNextBiome.textContent = `Siguiente destino: ${BIOME_ICONS[nextBiome.id] || '🏰'} ${nextBiome.name} (${nextBiome.subtitle})`;
       clearStats.innerHTML = `
-        <div>⏱️ Temps d'aquesta fortalesa: <strong>${secs}s</strong></div>
-        <div>⚔️ Amenaces abatudes (Nivell / Total): <strong>${eng.levelKills} / ${eng.totalKills}</strong></div>
-        <div>📦 Subministraments i secrets: <strong>${eng.levelSecrets}</strong></div>
-        <div>🚪 Sectors laberíntics superats: <strong>${eng.level.numSectors}</strong></div>
+        <div>⏱️ Tiempo en esta fortaleza: <strong>${secs}s</strong></div>
+        <div>⚔️ Amenazas abatidas (Nivel / Total): <strong>${eng.levelKills} / ${eng.totalKills}</strong></div>
+        <div>📦 Suministros y secretos: <strong>${eng.levelSecrets}</strong></div>
+        <div>🚪 Sectores laberínticos superados: <strong>${eng.level.numSectors}</strong></div>
       `;
       nextLevelBtn.classList.toggle('hidden', Boolean(net && net.isClient));
     } else if (eng.state === GAME_STATE.DEFEAT) {
       const totalSecs = (eng.totalFrames / 60).toFixed(1);
       defeatStats.innerHTML = `
-        <div>🏰 Incursió màxima assolida: <strong>NIVELL ${eng.depth} (${eng.level.biome?.name || ''})</strong></div>
-        <div>⚔️ Total amenaces neutralitzades: <strong>${eng.totalKills}</strong></div>
-        <div>📦 Total secrets i mobiliari registrat: <strong>${eng.totalSecrets}</strong></div>
-        <div>⏱️ Temps total de campanya: <strong>${totalSecs}s</strong></div>
+        <div>🏰 Incursión máxima alcanzada: <strong>NIVEL ${eng.depth} (${eng.level.biome?.name || ''})</strong></div>
+        <div>⚔️ Total amenazas neutralizadas: <strong>${eng.totalKills}</strong></div>
+        <div>📦 Total secretos registrados: <strong>${eng.totalSecrets}</strong></div>
+        <div>⏱️ Tiempo total de campaña: <strong>${totalSecs}s</strong></div>
       `;
       replayLoseBtn.classList.toggle('hidden', Boolean(net && net.isClient));
     }
@@ -153,7 +173,7 @@ const uiCallbacks = {
     if (!p) return;
     const core = eng.level.eagleCore;
     const bId = eng.level.biomeId || 'CASTLE';
-    levelPill.textContent = `${BIOME_ICONS[bId] || '🏰'} N${eng.depth} · ${BIOME_SHORT[bId] || 'Castell'}`;
+    levelPill.textContent = `${BIOME_ICONS[bId] || '🏰'} N${eng.depth} · ${BIOME_SHORT[bId] || 'Castillo'}`;
     levelPill.title = eng.level.name;
     cntKeys.textContent = String(eng.keycards ?? 0);
 
@@ -162,21 +182,21 @@ const uiCallbacks = {
       alertBadge.classList.add('alarm-state');
       const secLeft =
         eng.alarmTimer > 0 ? ` (${(eng.alarmTimer / 60).toFixed(1)}s)` : '';
-      alertBadge.textContent = `🔴 ALARMA!${secLeft}`;
+      alertBadge.textContent = `🔴 ¡ALARMA!${secLeft}`;
     } else if (eng.globalAlert === ALERT_STATE.SUSPICIOUS) {
       alertBadge.classList.add('suspicious-state');
-      alertBadge.textContent = '🟡 EN SOSPITA';
+      alertBadge.textContent = '🟡 EN SOSPECHA';
     } else {
       alertBadge.classList.add('hidden-state');
       alertBadge.textContent = p.downed
-        ? '➕ FERIT (AJUDA)'
+        ? '➕ HERIDO (AYUDA)'
         : p.hiddenInPropId
-          ? '🗄️ AMAGAT ARMARI'
+          ? '🗄️ EN ARMARIO ([E] SALIR)'
           : p.cloaked
-            ? '🧥 CAMALEÓ ACTIU'
+            ? '🧥 CAMALEÓN ACTIVO'
             : p.inBush
-              ? '🌿 CAMUFLAT'
-              : '🟢 OCULT (SIGIL)';
+              ? '🌿 CAMUFLADO'
+              : '🟢 OCULTO (SIGILO)';
     }
 
     coreBar.style.width = `${Math.max(0, (core.hp / core.maxHp) * 100)}%`;
@@ -184,7 +204,7 @@ const uiCallbacks = {
     armorBar.style.width = `${Math.max(0, (p.armor / p.maxArmor) * 100)}%`;
     stamBar.style.width = `${Math.max(0, (p.stamina / p.maxStamina) * 100)}%`;
 
-    // Tira d'habilitats especials actives
+    // Tira de habilidades especiales activas
     const abKey = (p.abilities || []).join(',');
     if (abKey !== renderedAbilitiesKey) {
       renderedAbilitiesKey = abKey;
@@ -200,32 +220,78 @@ const uiCallbacks = {
       }
     }
 
-    const wpn = eng.currentWeapon;
-    weaponName.textContent = wpn.shortName;
-    weaponAmmo.textContent =
-      p.reloadTimer > 0
-        ? 'RECARREGANT...'
-        : `${p.ammoInMag[wpn.id] ?? 0} / ${wpn.magSize}`;
+    // Resumen del slot activo en la barra superior
+    const activeItem = eng.getActiveSlotItem(p);
+    if (activeItem.kind === 'weapon') {
+      const wpn = WEAPONS[activeItem.id] || WEAPONS.PISTOL_S;
+      weaponName.textContent = `${wpn.icon} ${wpn.shortName}`;
+      weaponAmmo.textContent =
+        p.reloadTimer > 0
+          ? 'RECARGANDO...'
+          : `${p.ammoInMag[wpn.id] ?? 0} / ${wpn.magSize} · [Q]`;
+    } else {
+      const gad = GADGETS[activeItem.id] || GADGETS.C4;
+      const cnt = p.gadgetCharges[gad.id] ?? 0;
+      weaponName.textContent = `${gad.icon} ${gad.shortName}`;
+      weaponAmmo.textContent = `×${cnt} CARGAS · [Q]`;
+    }
 
-    cntC4.textContent = String(p.gadgetCharges.C4 ?? 0);
-    cntEMP.textContent = String(p.gadgetCharges.EMP ?? 0);
-    cntFRAG.textContent = String(p.gadgetCharges.FRAG ?? 0);
-    cntSMOKE.textContent = String(p.gadgetCharges.SMOKE ?? 0);
+    // Actualizar las 10 ranuras del cinturón táctico (1..9, 0)
+    const hotbar = p.hotbar || [];
+    for (let i = 0; i < 10; i++) {
+      const btn = hotbarButtons[i];
+      const entry = hotbar[i];
+      const labelEl = btn.querySelector('.slot-label');
+      const countEl = btn.querySelector('.slot-count');
 
-    const activeGadget = eng.currentGadget.id;
-    btnC4.classList.toggle('active', activeGadget === 'C4');
-    btnEMP.classList.toggle('active', activeGadget === 'EMP');
-    btnFRAG.classList.toggle('active', activeGadget === 'FRAG');
-    btnSMOKE.classList.toggle('active', activeGadget === 'SMOKE');
+      btn.classList.remove('active', 'weapon-slot', 'gadget-slot', 'empty-slot', 'depleted');
+      if (!entry) {
+        btn.classList.add('empty-slot');
+        labelEl.textContent = '—';
+        countEl.textContent = 'Libre';
+        btn.title = `Ranura [${SLOT_KEY_LABELS[i]}] vacía`;
+        continue;
+      }
+
+      const isActive = p.activeSlot === i;
+      if (isActive) btn.classList.add('active');
+
+      if (entry.kind === 'weapon') {
+        const w = WEAPONS[entry.id] || WEAPONS.PISTOL_S;
+        btn.classList.add('weapon-slot');
+        labelEl.textContent = `${w.icon} ${w.shortName}`;
+        countEl.textContent =
+          isActive && p.reloadTimer > 0
+            ? 'REC...'
+            : `${p.ammoInMag[w.id] ?? 0}/${w.magSize}`;
+        btn.title = `[${SLOT_KEY_LABELS[i]}] ${w.name} (Q para disparar, R para recargar)`;
+      } else {
+        const g = GADGETS[entry.id] || GADGETS.C4;
+        const charges = p.gadgetCharges[g.id] ?? 0;
+        btn.classList.add('gadget-slot');
+        if (charges <= 0) btn.classList.add('depleted');
+        labelEl.textContent = `${g.icon} ${g.shortName}`;
+        countEl.textContent = `×${charges}`;
+        btn.title = `[${SLOT_KEY_LABELS[i]}] ${g.name} (${charges} disponibles · Q para usar)`;
+      }
+    }
 
     if (eng.state === GAME_STATE.LEVEL_CLEAR && (!net || !net.isClient)) {
       const sLeft = Math.ceil(eng.levelClearTimer / 60);
-      nextLevelBtn.textContent = `▶ AVANÇAR A INCURSIÓ ${eng.depth + 1} (${sLeft}s)`;
+      nextLevelBtn.textContent = `▶ AVANZAR A INCURSIÓN ${eng.depth + 1} (${sLeft}s)`;
     }
   },
 };
 
 const engine = new InfiltrationEngine(uiCallbacks);
+
+for (let i = 0; i < hotbarButtons.length; i++) {
+  hotbarButtons[i].addEventListener('click', () => {
+    hotbarButtons[i].blur();
+    engine.selectHotbarSlot(i);
+    uiCallbacks.onHudUpdate(engine);
+  });
+}
 
 // ==================== GESTOR P2P WEBRTC ====================
 net = new NetworkRoomManager({
@@ -294,10 +360,10 @@ const invitedRoom = params.get('room');
 if (invitedRoom) {
   inputRoomCode.value = invitedRoom.toUpperCase().slice(0, 8);
   inputNick.value = 'BRAVO';
-  setNetMessage(`Invitació detectada per a la sala ${inputRoomCode.value}. Prem "ENTRAR A LA SALA"!`);
+  setNetMessage(`Invitación detectada para la sala ${inputRoomCode.value}. ¡Pulsa "ENTRAR EN SALA"!`);
 }
 
-// Botons del Menú i Lobby
+// Botones del Menú y Lobby
 startSoloBtn.addEventListener('click', () => {
   startSoloBtn.blur();
   sfx.ensure();
@@ -354,14 +420,14 @@ hostStartBtn.addEventListener('click', () => {
 
 copyCodeBtn.addEventListener('click', () => {
   navigator.clipboard?.writeText(net.roomCode);
-  copyCodeBtn.textContent = '✓ Copiat!';
-  setTimeout(() => (copyCodeBtn.textContent = '📋 Copiar Codi'), 1500);
+  copyCodeBtn.textContent = '✓ ¡Copiado!';
+  setTimeout(() => (copyCodeBtn.textContent = '📋 Copiar Código'), 1500);
 });
 
 copyLinkBtn.addEventListener('click', () => {
   navigator.clipboard?.writeText(net.getInviteUrl());
-  copyLinkBtn.textContent = '✓ Enllaç Copiat!';
-  setTimeout(() => (copyLinkBtn.textContent = '🔗 Copiar Enllaç'), 1500);
+  copyLinkBtn.textContent = '✓ ¡Enlace Copiado!';
+  setTimeout(() => (copyLinkBtn.textContent = '🔗 Copiar Enlace'), 1500);
 });
 
 resumeBtn.addEventListener('click', () => {
@@ -390,19 +456,6 @@ replayLoseBtn.addEventListener('click', () => {
   }
 });
 
-for (const [btn, key] of [
-  [btnC4, 'C4'],
-  [btnEMP, 'EMP'],
-  [btnFRAG, 'FRAG'],
-  [btnSMOKE, 'SMOKE'],
-]) {
-  btn.addEventListener('click', () => {
-    btn.blur();
-    engine.selectGadgetByKey(key);
-    uiCallbacks.onHudUpdate(engine);
-  });
-}
-
 function toggleSound() {
   const muted = sfx.toggleMute();
   muteBtn.textContent = muted ? '🔇' : '🔊';
@@ -417,7 +470,6 @@ const PREVENT_KEYS = new Set([
   'ArrowRight',
   'Space',
   'Tab',
-  'Enter',
 ]);
 
 window.addEventListener('keydown', (e) => {
@@ -458,7 +510,7 @@ canvas.addEventListener(
   'wheel',
   (e) => {
     e.preventDefault();
-    engine.cycleWeapon(e.deltaY > 0 ? 1 : -1);
+    engine.cycleHotbar(e.deltaY > 0 ? 1 : -1);
   },
   { passive: false }
 );
