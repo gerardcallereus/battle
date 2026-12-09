@@ -9,7 +9,7 @@ import {
   MAX_CAMPAIGN_LEVEL,
   PROP_TYPES,
   TILE_SIZE,
-} from './config.js?v=21';
+} from './config.js?v=22';
 import { computeBestOpenDirection, isWalkSegmentClear } from './los.js';
 
 // Generador procedural de Fortaleses Úniques (en U, L, Circular, Illes amb Ponts, Creu i Ziga-zaga)
@@ -1039,10 +1039,24 @@ export function generateLevel(depth, seed) {
     [reachRooms[1], reachRooms[reachRooms.length - 2]],
     [midRoom, northRoom],
   ];
+  const findFreeTileInRoom = (rm) => {
+    if (!rm) return null;
+    for (let r = rm.r0; r <= rm.r1; r++) {
+      for (let c = rm.c0; c <= rm.c1; c++) {
+        if (isFreeReachable(r, c) && !isTaken(r, c)) {
+          reserve(r, c);
+          return tc(c, r);
+        }
+      }
+    }
+    return null;
+  };
+
   pairList.forEach(([rA, rB], v) => {
     if (rA && rB && rA !== rB) {
-      const pA = tc(rA.c0, rA.r0);
-      const pB = tc(rB.c1, rB.r1);
+      const pA = findFreeTileInRoom(rA);
+      const pB = findFreeTileInRoom(rB);
+      if (!pA || !pB) return;
       const idA = `vent_${v}_a`;
       const idB = `vent_${v}_b`;
       vents.push({ id: idA, targetId: idB, x: pA.x, y: pA.y, sector: rA.sector });

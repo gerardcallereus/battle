@@ -13,7 +13,7 @@ import {
   VIEW_H,
   VIEW_W,
   WEAPONS,
-} from './config.js?v=21';
+} from './config.js?v=22';
 import { GAME_STATE } from './engine.js';
 
 export class InfiltrationRenderer {
@@ -390,6 +390,18 @@ export class InfiltrationRenderer {
     }
 
     this._drawEagleCore(ctx, level.eagleCore, engine.frame);
+
+    // Huellas de sangre dinámicas al caminar
+    for (const fp of engine.footprints || []) {
+      const a = Math.min(0.7, fp.life / 300);
+      ctx.save();
+      ctx.translate(Math.round(fp.x), Math.round(fp.y));
+      ctx.rotate(fp.angle || 0);
+      ctx.fillStyle = `rgba(153, 27, 27, ${a})`;
+      ctx.fillRect(-2, -3, 3, 2);
+      ctx.fillRect(1, 1, 3, 2);
+      ctx.restore();
+    }
 
     // Cráteres de explosión y casquillos de bala
     for (const cr of engine.craters || []) {
@@ -1503,10 +1515,11 @@ export class InfiltrationRenderer {
     ctx.fillStyle = skin.coat || p.color || '#4ade80';
     ctx.fillRect(-5, -7, 10, 14);
 
+    const rec = Math.round(p.recoilOffset || 0);
     ctx.fillStyle = '#1e293b';
-    ctx.fillRect(4, 1, 13, 4);
+    ctx.fillRect(4 - rec, 1, 13, 4);
     ctx.fillStyle = '#94a3b8';
-    ctx.fillRect(14, 2, 4, 2);
+    ctx.fillRect(14 - rec, 2, 4, 2);
 
     ctx.fillStyle = skin.visor || '#fcd34d';
     ctx.fillRect(-4, -4, 8, 8);
@@ -1539,10 +1552,15 @@ export class InfiltrationRenderer {
     }
 
     if (p.reloadTimer > 0) {
-      ctx.fillStyle = 'rgba(0,0,0,0.7)';
-      ctx.fillRect(x - 12, y + 13, 24, 4);
+      const maxR = p.reloadMax || 60;
+      const prog = Math.max(0, Math.min(1, 1 - p.reloadTimer / maxR));
+      ctx.fillStyle = 'rgba(0,0,0,0.82)';
+      ctx.fillRect(x - 14, y + 13, 28, 5);
+      // Zona dorada de Recarga Activa (38%-68%)
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.55)';
+      ctx.fillRect(x - 13 + Math.round(26 * 0.38), y + 14, Math.round(26 * 0.3), 3);
       ctx.fillStyle = '#38bdf8';
-      ctx.fillRect(x - 11, y + 14, Math.round(22 * (1 - p.reloadTimer / 90)), 2);
+      ctx.fillRect(x - 13 + Math.round(26 * prog) - 1, y + 13, 2, 5);
     }
   }
 
@@ -1994,6 +2012,15 @@ export class InfiltrationRenderer {
       ctx.fillStyle = `rgba(239, 68, 68, ${alpha * 0.65})`;
       ctx.fillRect(110, -24, 14, 48);
       ctx.restore();
+    }
+
+    if (engine.player?.inCover) {
+      ctx.fillStyle = 'rgba(30, 58, 138, 0.85)';
+      ctx.fillRect(10, VIEW_H - 48, 96, 15);
+      ctx.fillStyle = '#93c5fd';
+      ctx.font = 'bold 8px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('🛡️ EN COBERTURA', 58, VIEW_H - 38);
     }
 
     if (engine.player?.disguised) {

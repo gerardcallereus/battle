@@ -1,4 +1,4 @@
-import { sfx } from './audio.js?v=21';
+import { sfx } from './audio.js?v=22';
 import {
   ABILITIES,
   ABILITY_KEYS,
@@ -26,7 +26,7 @@ import {
   WEAPON_ORDER,
   WEAPON_UPGRADES,
   WEAPONS,
-} from './config.js?v=21';
+} from './config.js?v=22';
 import {
   pickConversationPair,
   pickEnemyIdleLine,
@@ -559,6 +559,8 @@ export class InfiltrationEngine {
     this.pings = [];
     this.backstabCount = 0;
     this.allyOrder = 'FOLLOW';
+    this.hitstopFrames = 0;
+    this.footprints = [];
     this.keycards = 0;
     this.levelClearTimer = 0;
     this.brokenTileHistory = [];
@@ -794,6 +796,7 @@ export class InfiltrationEngine {
       const isBehind = Math.abs(angleDiff(e.facing, toPlayer)) > 1.45 || e.aiState === 'PATROL';
       if (!def.mech && !e.isBoss && isBehind) {
         sfx.playBackstab();
+        this.hitstopFrames = 3;
         this.backstabCount = (this.backstabCount || 0) + 1;
         this._spawnBloodSplatter(e.x, e.y, 1.4);
         this._addFloatingText(e.x, e.y - 20, '🗡️ ¡BAJA SILENCIOSA!', '#4ade80');
@@ -840,9 +843,18 @@ export class InfiltrationEngine {
     this.camera.y = Math.max(0, Math.min(this.level.heightPx - VIEW_H, p.y - VIEW_H / 2));
   }
 
-  // ==================== SONIDO ====================
-  _sfx(name, arg = false) {
+  // ==================== SONIDO ESPACIAL Y ECO ====================
+  _sfx(name, arg = false, wx = null, wy = null) {
+    if (wx !== null && wy !== null && this.player && this.level) {
+      const d = Math.hypot(wx - this.player.x, wy - this.player.y);
+      const gain = Math.max(0.15, 1 - d / 560);
+      const los = d < 90 || hasDirectLineOfSight(this.level, this.player.x, this.player.y, wx, wy);
+      sfx.setSpatialContext(gain, !los);
+    } else {
+      sfx.resetSpatialContext();
+    }
     this._invokeSfx(name, arg);
+    sfx.resetSpatialContext();
     if (!this.isClientMode) this.netSfxQueue.push([name, arg]);
   }
 
@@ -1166,6 +1178,13 @@ export class InfiltrationEngine {
       return;
     }
 
+    if (this.hitstopFrames > 0) {
+      this.hitstopFrames--;
+      this._updateEffects();
+      this._clearFrameInputs();
+      return;
+    }
+
     this.levelFrames++;
 
     const localInput = this.buildLocalInputState(false);
@@ -1384,11 +1403,25 @@ export class InfiltrationEngine {
     if (it.type === 'vent') {
       const dest = (this.level.vents || []).find((v) => v.id === it.target.targetId);
       if (dest) {
-        p.x = dest.x;
-        p.y = dest.y;
+        let tx = dest.x;
+        let ty = dest.y;
+        if (this._circleCollidesMap(tx, ty, p.radius, false)) {
+          const offsets = [[0, 18], [0, -18], [18, 0], [-18, 0], [22, 22], [-22, 22], [22, -22], [-22, -22]];
+          for (const [ox, oy] of offsets) {
+            if (!this._circleCollidesMap(dest.x + ox, dest.y + oy, p.radius, false)) {
+              tx = dest.x + ox;
+              ty = dest.y + oy;
+              break;
+            }
+          }
+        }
+        p.x = tx;
+        p.y = ty;
+        p.vx = 0;
+        p.vy = 0;
         this._sfx('dash');
-        this._spawnParticles(p.x, p.y, '#94a3b8', 10, 1.8);
-        this._addFloatingText(p.x, p.y - 20, '🕳️ CONDUCTO DE VENTILACIÓN', '#38bdf8');
+        this._spawnParticles(p.x, p.y, '#22d3ee', 10, 1.8);
+        this._addFloatingText(p.x, p.y - 20, '🕳️ CONDUCTO DE VENTILACIÓN', '#22d3ee');
       }
       return;
     }
@@ -1696,6 +1729,19 @@ export class InfiltrationEngine {
 
     if (p.reloadTimer > 0) {
       p.reloadTimer--;
+      // Recarga Activa (Active Reload): pulsar R en la zona dorada (38%-68%) recarga al instante con +15% daño!
+      if (inp.reload && !p.activeReloadAttempted && p.reloadMax > 10) {
+        const prog = 1 - p.reloadTimer / p.reloadMax;
+        if (prog >= 0.38 && prog <= 0.68) {
+          p.reloadTimer = 0;
+          p.activeReloadBonus = true;
+          this._sfx('pickup');
+          this._addFloatingText(p.x, p.y - 22, '⚡ ¡RECARGA ACTIVA! +15% DAÑO', '#facc15');
+        } else {
+          p.activeReloadAttempted = true;
+          this._addFloatingText(p.x, p.y - 18, 'RECARGA FALLIDA', '#94a3b8');
+        }
+      }
       if (p.reloadTimer === 0) {
         const res = p.reserveAmmo ? (p.reserveAmmo[wpn.id] ?? Infinity) : Infinity;
         if (res === Infinity) {
@@ -1706,17 +1752,23 @@ export class InfiltrationEngine {
           p.ammoInMag[wpn.id] = (p.ammoInMag[wpn.id] || 0) + take;
           p.reserveAmmo[wpn.id] = res - take;
         }
-        this._addFloatingText(p.x, p.y - 18, 'RECARGADO', '#e2e8f0');
+        p.activeReloadAttempted = false;
+        if (!p.activeReloadBonus) this._addFloatingText(p.x, p.y - 18, 'RECARGADO', '#e2e8f0');
       }
     } else if (inp.reload && p.ammoInMag[wpn.id] < wpn.magSize) {
       const res = p.reserveAmmo ? (p.reserveAmmo[wpn.id] ?? Infinity) : Infinity;
       if (res <= 0) {
         this._addFloatingText(p.x, p.y - 18, '⚠️ SIN MUNICIÓN DE RESERVA', '#f87171');
       } else {
-        p.reloadTimer = Math.max(12, Math.round(wpn.reloadFrames * reloadMult));
+        const dur = Math.max(12, Math.round(wpn.reloadFrames * reloadMult));
+        p.reloadTimer = dur;
+        p.reloadMax = dur;
+        p.activeReloadAttempted = false;
+        p.activeReloadBonus = false;
         this._sfx('reload');
       }
     }
+    if (p.recoilOffset > 0) p.recoilOffset = Math.max(0, p.recoilOffset * 0.72 - 0.15);
 
     const mx = inp.mx || 0;
     const my = inp.my || 0;
@@ -1795,6 +1847,33 @@ export class InfiltrationEngine {
     );
     p.inBush = this.level.grid[row]?.[col] === CELL.BUSH || nearPlant;
 
+    // Cobertura interactiva al pegarse a cajas bajas o estanterías sin correr
+    let nearCover = false;
+    if (!p.sprinting) {
+      for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const cc = this.level.grid[row + dr]?.[col + dc];
+        if (cc === CELL.LOW_COVER || cc === CELL.CRATE || cc === CELL.BOOKSHELF) {
+          nearCover = true;
+          break;
+        }
+      }
+    }
+    p.inCover = nearCover;
+
+    // Huellas de sangre al pisar charcos frescos
+    if (this.frame % 12 === 0 && Array.isArray(this.level.bloodStains)) {
+      if (this.level.bloodStains.some((bs) => Math.hypot(bs.x - p.x, bs.y - p.y) <= 13)) {
+        p.bloodySteps = 6;
+      }
+    }
+    if (p.bloodySteps > 0 && Math.hypot(p.vx, p.vy) > 0.5 && this.frame % 10 === 0) {
+      p.bloodySteps--;
+      if (this.footprints) {
+        this.footprints.push({ x: p.x, y: p.y, angle: Math.atan2(p.vy, p.vx), life: 420 });
+        if (this.footprints.length > 80) this.footprints.shift();
+      }
+    }
+
     if (p.carryingBodyId) {
       const cb = (this.bodies || []).find((bd) => bd.id === p.carryingBodyId);
       if (cb) {
@@ -1870,6 +1949,7 @@ export class InfiltrationEngine {
   _fireOperativeWeapon(p, wpn) {
     p.ammoInMag[wpn.id]--;
     p.fireCooldown = wpn.fireDelay;
+    p.recoilOffset = Math.min(8, (p.recoilOffset || 0) + (wpn.id === 'SHOTGUN' || wpn.id === 'KAR98' ? 5.5 : 3.2));
     p.lastShotRevealTimer = 110;
     if (p.disguised) {
       p.disguised = false;
@@ -1900,7 +1980,8 @@ export class InfiltrationEngine {
 
     const hasOptics = this.hasAbility(p, 'PIERCING_OPTICS');
     const hasIncendiary = this.hasAbility(p, 'INCENDIARY_ROUNDS');
-    const apBonus = this.weaponUpgrades?.has('AP_ROUNDS') ? 1.2 : 1.0;
+    const apBonus = (this.weaponUpgrades?.has('AP_ROUNDS') ? 1.2 : 1.0) * (p.activeReloadBonus ? 1.15 : 1.0);
+    if (p.ammoInMag[wpn.id] === 0) p.activeReloadBonus = false;
 
     for (let i = 0; i < wpn.pellets; i++) {
       const angle = p.aimAngle + (Math.random() - 0.5) * wpn.spread * 2;
@@ -2398,8 +2479,9 @@ export class InfiltrationEngine {
           continue;
         }
         if (b.type === 'bullet') {
-          this._spawnParticles(b.x, b.y, '#e2e8f0', 3, 1.6);
-          if (b.fromPlayer) this._sfx('ping');
+          this._spawnParticles(b.x, b.y, '#fde047', 5, 2.4);
+          this._spawnParticles(b.x, b.y, '#e2e8f0', 3, 1.8);
+          if (b.fromPlayer) this._sfx('ping', false, b.x, b.y);
         }
         kill();
         continue;
@@ -3084,6 +3166,7 @@ export class InfiltrationEngine {
     let m = 1.0;
     if (op.inBush) m *= 0.42;
     if (op.cloaked) m *= 0.35;
+    if (op.inCover) m *= 0.7;
     if (this._isPointInDarkness(op.x, op.y)) m *= 0.65;
     if (op.disguised) m *= 0.22;
     return m;
@@ -3851,7 +3934,7 @@ export class InfiltrationEngine {
       maxLife: o.life || 55,
       traveled: 0,
     });
-    if (!o.silent) this._sfx('enemyShot');
+    if (!o.silent) this._sfx('enemyShot', false, e.x, e.y);
   }
 
   _computeCone(e, rays) {
@@ -4162,6 +4245,10 @@ export class InfiltrationEngine {
     for (let i = this.afterimages.length - 1; i >= 0; i--) {
       this.afterimages[i].life--;
       if (this.afterimages[i].life <= 0) this.afterimages.splice(i, 1);
+    }
+    for (let i = (this.footprints?.length || 0) - 1; i >= 0; i--) {
+      this.footprints[i].life--;
+      if (this.footprints[i].life <= 0) this.footprints.splice(i, 1);
     }
     for (let i = (this.casings?.length || 0) - 1; i >= 0; i--) {
       const cs = this.casings[i];

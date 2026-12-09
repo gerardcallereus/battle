@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OPERACIÓN ÁGUILA DE HIERRO — Infiltración Táctica Co-op</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23111827'/%3E%3Cpath d='M16 4l4 8 8 2-6 6 2 8-8-4-8 4 2-8-6-6 8-2z' fill='%23f59e0b'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="style.css?v=21" />
+  <link rel="stylesheet" href="style.css?v=22" />
   <script src="./vendor/peerjs.min.js"></script>
 </head>
 <body>
@@ -273,13 +273,18 @@
             </label>
           </div>
         </div>
+        <button id="backToGameBtn" class="cta-btn wolf-cta hidden" type="button" style="margin-top:10px">▶ VOLVER A LA PARTIDA</button>
       </section>
 
       <!-- Pausa -->
       <section id="pauseModal" class="modal-card small-card hidden">
         <h2 class="title-sub">MISIÓN EN PAUSA</h2>
         <p class="desc">Pulsa <kbd>P</kbd> o <kbd>Esc</kbd> para continuar.</p>
-        <button id="resumeBtn" class="cta-btn" type="button">REANUDAR</button>
+        <div style="display:flex;flex-direction:column;gap:8px;width:100%">
+          <button id="resumeBtn" class="cta-btn" type="button">▶ REANUDAR</button>
+          <button id="pauseSettingsBtn" class="small-btn" type="button" style="padding:10px">⚙️ CONFIGURACIÓN</button>
+          <button id="pauseMenuBtn" class="cta-btn danger-btn" type="button">🏠 SALIR AL MENÚ PRINCIPAL</button>
+        </div>
       </section>
 
       <!-- Nivel Completado -> Siguiente Fortaleza -->
@@ -318,6 +323,6 @@
     <footer id="controlsBar" class="controls-bar"></footer>
   </main>
 
-  <script type="module" src="src/main.js?v=21"></script>
+  <script type="module" src="src/main.js?v=22"></script>
 </body>
 </html>

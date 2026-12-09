@@ -1,4 +1,4 @@
-import { sfx } from './infiltration/audio.js?v=21';
+import { sfx } from './infiltration/audio.js?v=22';
 import {
   ABILITIES,
   ALERT_STATE,
@@ -15,10 +15,10 @@ import {
   VIEW_W,
   WEAPON_UPGRADES,
   WEAPONS,
-} from './infiltration/config.js?v=21';
-import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js?v=21';
-import { NetworkRoomManager } from './infiltration/network.js?v=21';
-import { InfiltrationRenderer } from './infiltration/renderer.js?v=21';
+} from './infiltration/config.js?v=22';
+import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js?v=22';
+import { NetworkRoomManager } from './infiltration/network.js?v=22';
+import { InfiltrationRenderer } from './infiltration/renderer.js?v=22';
 
 const STORAGE_SETTINGS_KEY = 'ironEagleSettings_v1';
 const STORAGE_PROFILE_KEY = 'ironEagleProfile_v1';
@@ -808,9 +808,49 @@ copyLinkBtn.addEventListener('click', () => {
   setTimeout(() => (copyLinkBtn.textContent = '🔗 Copiar Enlace'), 1500);
 });
 
+const pauseSettingsBtn = document.getElementById('pauseSettingsBtn');
+const pauseMenuBtn = document.getElementById('pauseMenuBtn');
+const backToGameBtn = document.getElementById('backToGameBtn');
+let openedSettingsFromPause = false;
+
 resumeBtn.addEventListener('click', () => {
   resumeBtn.blur();
+  openedSettingsFromPause = false;
+  backToGameBtn?.classList.add('hidden');
   engine.state = GAME_STATE.PLAYING;
+  uiCallbacks.onStateChange(engine);
+});
+
+pauseSettingsBtn?.addEventListener('click', () => {
+  pauseSettingsBtn.blur();
+  openedSettingsFromPause = true;
+  pauseModal.classList.add('hidden');
+  briefingModal.classList.remove('hidden');
+  switchMenuTab('settings');
+  backToGameBtn?.classList.remove('hidden');
+});
+
+backToGameBtn?.addEventListener('click', () => {
+  backToGameBtn.blur();
+  openedSettingsFromPause = false;
+  backToGameBtn.classList.add('hidden');
+  briefingModal.classList.add('hidden');
+  engine.state = GAME_STATE.PLAYING;
+  uiCallbacks.onStateChange(engine);
+});
+
+pauseMenuBtn?.addEventListener('click', () => {
+  pauseMenuBtn.blur();
+  openedSettingsFromPause = false;
+  backToGameBtn?.classList.add('hidden');
+  net.disconnect();
+  engine.isClientMode = false;
+  engine.localSlot = 0;
+  updateRoomHudPill();
+  engine.state = GAME_STATE.BRIEFING;
+  lobbyView.classList.add('hidden');
+  menuMainView.classList.remove('hidden');
+  switchMenuTab('mission');
   uiCallbacks.onStateChange(engine);
 });
 

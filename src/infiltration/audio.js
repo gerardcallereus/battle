@@ -6,6 +6,18 @@ class TacticalAudio {
     this.muted = false;
     this.volume = 1.0;
     this.noiseBuffer = null;
+    this.spatialGain = 1.0;
+    this.spatialMuffled = false;
+  }
+
+  setSpatialContext(gain = 1.0, muffled = false) {
+    this.spatialGain = Math.max(0.12, Math.min(1.0, gain));
+    this.spatialMuffled = Boolean(muffled);
+  }
+
+  resetSpatialContext() {
+    this.spatialGain = 1.0;
+    this.spatialMuffled = false;
   }
 
   setVolume(v) {
@@ -51,7 +63,7 @@ class TacticalAudio {
     if (endFreq !== null) {
       osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t0 + dur);
     }
-    gain.gain.setValueAtTime(Math.max(0.001, vol * this.volume), t0);
+    gain.gain.setValueAtTime(Math.max(0.001, vol * this.volume * this.spatialGain), t0);
     gain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
     osc.connect(gain);
     gain.connect(ctx.destination);
@@ -66,10 +78,10 @@ class TacticalAudio {
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
     const flt = ctx.createBiquadFilter();
-    flt.type = filterType;
-    flt.frequency.setValueAtTime(freq, t0);
+    flt.type = this.spatialMuffled ? 'lowpass' : filterType;
+    flt.frequency.setValueAtTime(this.spatialMuffled ? Math.min(freq, 520) : freq, t0);
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(Math.max(0.001, vol * this.volume), t0);
+    gain.gain.setValueAtTime(Math.max(0.001, vol * this.volume * this.spatialGain), t0);
     gain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
     src.connect(flt);
     flt.connect(gain);
