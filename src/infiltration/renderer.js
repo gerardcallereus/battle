@@ -13,7 +13,7 @@ import {
   VIEW_H,
   VIEW_W,
   WEAPONS,
-} from './config.js?v=18';
+} from './config.js?v=19';
 import { GAME_STATE } from './engine.js';
 
 export class InfiltrationRenderer {
@@ -474,6 +474,23 @@ export class InfiltrationRenderer {
 
     for (const g of engine.thrownGadgets) {
       this._drawThrownGadget(ctx, g, engine.frame);
+    }
+
+    for (const a of engine.allies || []) {
+      const ax = Math.round(a.x);
+      const ay = Math.round(a.y);
+      ctx.save();
+      ctx.translate(ax, ay);
+      ctx.rotate(a.facing || 0);
+      ctx.fillStyle = '#22c55e';
+      ctx.fillRect(-7, -7, 14, 14);
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(3, -2, 6, 4);
+      ctx.restore();
+      ctx.font = 'bold 8px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#86efac';
+      ctx.fillText('🧑‍✈️ ALIADO', ax, ay - 13);
     }
 
     const multiSquad = engine.players.length > 1;

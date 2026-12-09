@@ -25,7 +25,7 @@ import {
   VIEW_W,
   WEAPON_ORDER,
   WEAPONS,
-} from './config.js?v=18';
+} from './config.js?v=19';
 import {
   pickConversationPair,
   pickEnemyIdleLine,
@@ -216,6 +216,10 @@ export class InfiltrationEngine {
       lastWeaponId: 'PISTOL_S',
       unlockedWeapons: ['PISTOL_S'],
       ammoInMag: emptyAmmo(),
+      reserveAmmo: {
+        PISTOL_S: Infinity, MP40: 128, SHOTGUN: 24, FG42: 80, KAR98: 20,
+        MG42: 150, FLAMER: 180, PANZER: 4, TESLA_GUN: 54,
+      },
       fireCooldown: 0, reloadTimer: 0,
       gadgetCharges: { C4: 3, EMP: 2, FRAG: 2, SMOKE: 2, DECOY: 0, MED_PEN: 1 },
       gadgetCooldown: 0,
@@ -232,12 +236,19 @@ export class InfiltrationEngine {
         op.hotbar.push({ kind, id });
         idx = op.hotbar.length - 1;
       } else {
-        // Reemplazar un gadget con 0 cargas si los 10 huecos están llenos, o el último slot
+        // Reemplazar un gadget con 0 cargas si los 10 huecos están llenos, o el slot activo (si no es la pistola), o el último slot
         const emptyGadIdx = op.hotbar.findIndex(
           (s) => s.kind === 'gadget' && (op.gadgetCharges[s.id] ?? 0) <= 0
         );
-        idx = emptyGadIdx !== -1 ? emptyGadIdx : MAX_HOTBAR_SLOTS - 1;
+        if (emptyGadIdx !== -1) {
+          idx = emptyGadIdx;
+        } else if (op.activeSlot > 0 && op.activeSlot < MAX_HOTBAR_SLOTS) {
+          idx = op.activeSlot;
+        } else {
+          idx = MAX_HOTBAR_SLOTS - 1;
+        }
         op.hotbar[idx] = { kind, id };
+        this._addFloatingText(op.x, op.y - 24, `🔄 SLOT ${idx + 1} REEMPLAZADO`, '#fbbf24');
       }
     }
     if (autoSelect && idx !== -1) {
@@ -535,6 +546,7 @@ export class InfiltrationEngine {
     this.missileLockWarning = 0;
     this.activeBoss = null;
     this.noiseRings = [];
+    this.allies = [];
     this.keycards = 0;
     this.levelClearTimer = 0;
     this.brokenTileHistory = [];
@@ -672,8 +684,24 @@ export class InfiltrationEngine {
       this._addFloatingText(obj.x, obj.y - 20, '📡 ¡ANTENA SABOTEADA! +25 ESCUDO', '#4ade80');
     } else if (obj.kind === 'PRISONER') {
       p.hp = Math.min(p.maxHp, p.hp + 35);
-      for (const id of p.unlockedWeapons) p.ammoInMag[id] = WEAPONS[id].magSize;
-      this._addFloatingText(obj.x, obj.y - 20, '🧑‍✈️ ¡PRISIONERO RESCATADO! +35 HP & MUNICIÓN', '#38bdf8');
+      for (const id of p.unlockedWeapons) {
+        p.ammoInMag[id] = WEAPONS[id].magSize;
+        if (p.reserveAmmo && p.reserveAmmo[id] !== Infinity) {
+          p.reserveAmmo[id] = (p.reserveAmmo[id] || 0) + WEAPONS[id].magSize * 2;
+        }
+      }
+      this.allies.push({
+        id: `ally_${this.allies.length + 1}`,
+        name: 'ALIADO',
+        x: obj.x,
+        y: obj.y,
+        hp: 150,
+        maxHp: 150,
+        radius: 9,
+        facing: p.aimAngle || -Math.PI / 2,
+        fireCooldown: 15,
+      });
+      this._addFloatingText(obj.x, obj.y - 20, '🧑‍✈️ ¡PRISIONERO RESCATADO! TE ACOMPAÑA AL ÁGUILA', '#38bdf8');
     } else {
       this.keycards++;
       p.gadgetCharges.FRAG = (p.gadgetCharges.FRAG || 0) + 1;
@@ -1108,6 +1136,7 @@ export class InfiltrationEngine {
       if (this.eagleAlertBanner.timer <= 0) this.eagleAlertBanner = null;
     }
     this._updateAmbientBanter();
+    this._updateAllies();
     this._updateEffects();
     this._updateCamera();
 
@@ -1171,7 +1200,8 @@ export class InfiltrationEngine {
         this.extractionTimer = 25 * 60;
         this.alarmTimer = Math.max(this.alarmTimer, 25 * 60);
         this._sfx('alarm');
-        this._addFloatingText(this.level.eagleCore.x, this.level.eagleCore.y - 24, '🚨 ¡EXTRACCIÓN! ¡VUELVE AL SUR EN 25s!', '#facc15');
+        this._spawnExtractionHorde();
+        this._addFloatingText(this.level.eagleCore.x, this.level.eagleCore.y - 24, '🚨 ¡EXTRACCIÓN! ¡HORDA EN CAMINO — VUELVE AL SUR EN 25s!', '#facc15');
       } else {
         this.state = GAME_STATE.LEVEL_CLEAR;
         this.levelClearTimer = this.depth >= MAX_CAMPAIGN_LEVEL ? 0 : LEVEL_CLEAR_FRAMES;
@@ -1419,7 +1449,12 @@ export class InfiltrationEngine {
       this._addFloatingText(prop.x, prop.y - 18, '🛡️ +35 BLINDAJE', '#60a5fa');
     } else if (prop.type === 'AMMO_PALLET') {
       this._sfx('pickup');
-      for (const id of p.unlockedWeapons) p.ammoInMag[id] = WEAPONS[id].magSize;
+      for (const id of p.unlockedWeapons) {
+        p.ammoInMag[id] = WEAPONS[id].magSize;
+        if (p.reserveAmmo && p.reserveAmmo[id] !== Infinity) {
+          p.reserveAmmo[id] = (p.reserveAmmo[id] || 0) + WEAPONS[id].magSize * 2;
+        }
+      }
       p.reloadTimer = 0;
       this._addFloatingText(prop.x, prop.y - 18, '🔫 MUNICIÓN RECARGADA', '#facc15');
     } else if (prop.type === 'MED_CABINET') {
@@ -1540,12 +1575,25 @@ export class InfiltrationEngine {
     if (p.reloadTimer > 0) {
       p.reloadTimer--;
       if (p.reloadTimer === 0) {
-        p.ammoInMag[wpn.id] = wpn.magSize;
+        const res = p.reserveAmmo ? (p.reserveAmmo[wpn.id] ?? Infinity) : Infinity;
+        if (res === Infinity) {
+          p.ammoInMag[wpn.id] = wpn.magSize;
+        } else {
+          const needed = wpn.magSize - (p.ammoInMag[wpn.id] || 0);
+          const take = Math.min(needed, res);
+          p.ammoInMag[wpn.id] = (p.ammoInMag[wpn.id] || 0) + take;
+          p.reserveAmmo[wpn.id] = res - take;
+        }
         this._addFloatingText(p.x, p.y - 18, 'RECARGADO', '#e2e8f0');
       }
     } else if (inp.reload && p.ammoInMag[wpn.id] < wpn.magSize) {
-      p.reloadTimer = Math.max(12, Math.round(wpn.reloadFrames * reloadMult));
-      this._sfx('reload');
+      const res = p.reserveAmmo ? (p.reserveAmmo[wpn.id] ?? Infinity) : Infinity;
+      if (res <= 0) {
+        this._addFloatingText(p.x, p.y - 18, '⚠️ SIN MUNICIÓN DE RESERVA', '#f87171');
+      } else {
+        p.reloadTimer = Math.max(12, Math.round(wpn.reloadFrames * reloadMult));
+        this._sfx('reload');
+      }
     }
 
     const mx = inp.mx || 0;
@@ -1643,8 +1691,14 @@ export class InfiltrationEngine {
           p.stillFrames = 0;
           this._fireOperativeWeapon(p, wpn);
         } else {
-          p.reloadTimer = Math.max(12, Math.round(wpn.reloadFrames * reloadMult));
-          this._sfx('reload');
+          const res = p.reserveAmmo ? (p.reserveAmmo[wpn.id] ?? Infinity) : Infinity;
+          if (res > 0) {
+            p.reloadTimer = Math.max(12, Math.round(wpn.reloadFrames * reloadMult));
+            this._sfx('reload');
+          } else {
+            this._addFloatingText(p.x, p.y - 18, '⚠️ SIN MUNICIÓN', '#f87171');
+            p.fireCooldown = 18;
+          }
         }
       }
       // Tecla G/X opcional para lanzar rápido el primer gadget con cargas aunque tengas un arma en mano
@@ -1667,8 +1721,11 @@ export class InfiltrationEngine {
     p.lastShotRevealTimer = 110;
     this._emitNoise(p.x, p.y, wpn.noiseRadius || 120, p.slot);
     if (p.ammoInMag[wpn.id] === 0) {
-      const reloadMult = this.hasAbility(p, 'CHRONO_REFLEX') ? 0.65 : 1.0;
-      p.reloadTimer = Math.max(12, Math.round(wpn.reloadFrames * reloadMult));
+      const res = p.reserveAmmo ? (p.reserveAmmo[wpn.id] ?? Infinity) : Infinity;
+      if (res > 0) {
+        const reloadMult = this.hasAbility(p, 'CHRONO_REFLEX') ? 0.65 : 1.0;
+        p.reloadTimer = Math.max(12, Math.round(wpn.reloadFrames * reloadMult));
+      }
     }
 
     const hasOptics = this.hasAbility(p, 'PIERCING_OPTICS');
@@ -2074,7 +2131,12 @@ export class InfiltrationEngine {
     if (pk.type === 'HEALTH') op.hp = Math.min(op.maxHp, op.hp + 40);
     else if (pk.type === 'ARMOR') op.armor = Math.min(op.maxArmor, op.armor + 40);
     else if (pk.type === 'AMMO') {
-      for (const id of op.unlockedWeapons) op.ammoInMag[id] = WEAPONS[id].magSize;
+      for (const id of op.unlockedWeapons) {
+        op.ammoInMag[id] = WEAPONS[id].magSize;
+        if (op.reserveAmmo && op.reserveAmmo[id] !== Infinity) {
+          op.reserveAmmo[id] = (op.reserveAmmo[id] || 0) + WEAPONS[id].magSize * 2;
+        }
+      }
       op.reloadTimer = 0;
     } else if (pk.type === 'GADGET') {
       const g = GADGET_ORDER[Math.floor(Math.random() * GADGET_ORDER.length)];
@@ -2617,7 +2679,7 @@ export class InfiltrationEngine {
         atkOp.stats.coreDamage += Math.round(actualDmg);
       }
     }
-    if (core.hp > 0 && this.eagleAttackNotifyCooldown <= 0) {
+    if (this.gameMode === GAME_MODE.EAGLE_RACE && core.hp > 0 && this.eagleAttackNotifyCooldown <= 0) {
       this.eagleAttackNotifyCooldown = 240;
       const atkOp = attackerSlot !== null ? this.players.find((pl) => pl.slot === attackerSlot) : null;
       const who = atkOp ? atkOp.name : 'UN OPERATIVO';
@@ -3725,6 +3787,93 @@ export class InfiltrationEngine {
 
   _addFloatingText(x, y, text, color) {
     this.floatingTexts.push({ x, y, text, color, life: 72 });
+  }
+
+  _spawnExtractionHorde() {
+    const count = 4 + Math.min(8, Math.floor(this.depth / 2));
+    const hordeKinds = [ENEMY_KIND.ELITE, ENEMY_KIND.ASSASSIN, ENEMY_KIND.CYBER_DOG, ENEMY_KIND.DRONE, ENEMY_KIND.FLAME_DRONE];
+    const diff = DIFFICULTY_PROFILES[this.settings.difficulty] || DIFFICULTY_PROFILES.soldier;
+    const core = this.level.eagleCore;
+    for (let i = 0; i < count; i++) {
+      const ang = (i / count) * Math.PI * 2;
+      const sx = Math.max(48, Math.min(this.level.widthPx - 48, core.x + Math.cos(ang) * 140));
+      const sy = Math.max(48, Math.min(this.level.heightPx - 48, core.y + Math.sin(ang) * 110));
+      if (this._circleCollidesMap(sx, sy, 10, true)) continue;
+      const kind = hordeKinds[i % hordeKinds.length];
+      const def = ENEMY_DEFS[kind];
+      this.enemies.push({
+        id: `ehorde_${this.depth}_${i}`,
+        kind,
+        sector: 2,
+        x: sx, y: sy,
+        lastX: sx, lastY: sy, stuckFrames: 0,
+        radius: def.radius,
+        hp: Math.round(def.hp * diff.hpMult),
+        maxHp: Math.round(def.hp * diff.hpMult),
+        fov: def.fov, viewRange: def.viewRange + 60,
+        baseAngle: Math.PI / 2, facing: Math.PI / 2,
+        sweepArc: 0.6, sweepSpeed: 0.02,
+        waypoints: [{ x: sx, y: sy }, { x: this.level.playerSpawn.x, y: this.level.playerSpawn.y }],
+        patrolMode: 'LOOP',
+        wpIndex: 1,
+        suspicion: 1, aiState: 'ALERT', alertMemory: 900,
+        investigateX: this.level.playerSpawn.x, investigateY: this.level.playerSpawn.y,
+        fireCooldown: 20 + i * 5, altCooldown: 60, dodgeCooldown: 0,
+        empTimer: 0, burnTimer: 0, strafeDir: i % 2 === 0 ? 1 : -1, strafeTimer: 45,
+        aimTimer: 0, burstLeft: 2, tripCooldown: 0, visionPoly: [],
+        dmgMult: diff.dmgMult, phase: i * 0.5,
+      });
+    }
+  }
+
+  _updateAllies() {
+    if (!this.allies || this.allies.length === 0) return;
+    for (let i = this.allies.length - 1; i >= 0; i--) {
+      const a = this.allies[i];
+      if (a.hp <= 0) {
+        this.allies.splice(i, 1);
+        continue;
+      }
+      if (a.fireCooldown > 0) a.fireCooldown--;
+      const lead = this.players.find((p) => !p.downed) || this.player;
+      if (lead) {
+        const dLead = Math.hypot(lead.x - a.x, lead.y - a.y);
+        if (dLead > 52) {
+          this._navigateSmartTowards(a, lead.x, lead.y, 1.95, false);
+        }
+      }
+      let bestE = null;
+      let bestD = 210;
+      for (const e of this.enemies) {
+        if (e.kind === ENEMY_KIND.LASER || CAMERA_KINDS.has(e.kind) || e.hp <= 0) continue;
+        const d = Math.hypot(e.x - a.x, e.y - a.y);
+        if (d < bestD && hasDirectLineOfSight(this.level, a.x, a.y, e.x, e.y)) {
+          bestD = d;
+          bestE = e;
+        }
+      }
+      if (bestE && a.fireCooldown <= 0) {
+        const ang = Math.atan2(bestE.y - a.y, bestE.x - a.x);
+        a.facing = ang;
+        a.fireCooldown = 26;
+        this.bullets.push({
+          type: 'bullet',
+          fromPlayer: true,
+          ownerSlot: 0,
+          x: a.x + Math.cos(ang) * 12,
+          y: a.y + Math.sin(ang) * 12,
+          prevX: a.x, prevY: a.y,
+          vx: Math.cos(ang) * 9.5,
+          vy: Math.sin(ang) * 9.5,
+          damage: 18,
+          wallDamage: 6,
+          color: '#4ade80',
+          life: 40,
+          traveled: 0,
+        });
+        this._sfx('silenced');
+      }
+    }
   }
 
   _updateEffects() {

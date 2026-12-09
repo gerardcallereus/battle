@@ -9,7 +9,7 @@ import {
   MAX_CAMPAIGN_LEVEL,
   PROP_TYPES,
   TILE_SIZE,
-} from './config.js?v=18';
+} from './config.js?v=19';
 import { computeBestOpenDirection, isWalkSegmentClear } from './los.js';
 
 // Generador procedural de Fortaleses Úniques (en U, L, Circular, Illes amb Ponts, Creu i Ziga-zaga)
@@ -1004,6 +1004,17 @@ export function generateLevel(depth, seed) {
     const kind = objKinds[(depth + i) % objKinds.length];
     const spot = findSmartSpot(rm.r0, rm.r1, rm.c0, rm.c1, 16);
     if (spot) {
+      if (kind === 'PRISONER') {
+        // Convertir la sala en cel·la de presó tancada amb barrots trencables
+        for (let c = rm.c0; c <= rm.c1; c++) {
+          if (FLOOR_CELLS.has(grid[rm.r0 - 1]?.[c])) setCell(rm.r0 - 1, c, CELL.BRICK, CELL.STONE_FLOOR);
+          if (FLOOR_CELLS.has(grid[rm.r1 + 1]?.[c])) setCell(rm.r1 + 1, c, CELL.BRICK, CELL.STONE_FLOOR);
+        }
+        for (let r = rm.r0; r <= rm.r1; r++) {
+          if (FLOOR_CELLS.has(grid[r]?.[rm.c0 - 1])) setCell(r, rm.c0 - 1, CELL.BRICK, CELL.STONE_FLOOR);
+          if (FLOOR_CELLS.has(grid[r]?.[rm.c1 + 1])) setCell(r, rm.c1 + 1, CELL.BRICK, CELL.STONE_FLOOR);
+        }
+      }
       objectives.push({
         id: `obj_${i + 1}`,
         kind,
@@ -1036,8 +1047,8 @@ export function generateLevel(depth, seed) {
   const eagleCore = {
     x: (coreC + 1) * TILE_SIZE,
     y: (coreR + 1) * TILE_SIZE,
-    hp: 460 + (depth - 1) * 70,
-    maxHp: 460 + (depth - 1) * 70,
+    hp: 650 + (depth - 1) * 145,
+    maxHp: 650 + (depth - 1) * 145,
     alive: true,
     tiles: [[coreC, coreR], [coreC + 1, coreR], [coreC, coreR + 1], [coreC + 1, coreR + 1]],
   };

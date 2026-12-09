@@ -14,10 +14,10 @@ import {
   VIEW_H,
   VIEW_W,
   WEAPONS,
-} from './infiltration/config.js?v=18';
-import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js?v=18';
-import { NetworkRoomManager } from './infiltration/network.js?v=18';
-import { InfiltrationRenderer } from './infiltration/renderer.js?v=18';
+} from './infiltration/config.js?v=19';
+import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js?v=19';
+import { NetworkRoomManager } from './infiltration/network.js?v=19';
+import { InfiltrationRenderer } from './infiltration/renderer.js?v=19';
 
 const STORAGE_SETTINGS_KEY = 'ironEagleSettings_v1';
 const STORAGE_PROFILE_KEY = 'ironEagleProfile_v1';
@@ -274,6 +274,7 @@ function updateControlsLegend() {
       <span><kbd>1-9</kbd>,<kbd>0</kbd> Armas y Objetos (10)</span>
       <span><kbd>R</kbd> Recargar</span>
       <span><kbd>E</kbd> Abrir / Armario</span>
+      <span><kbd>V</kbd> Cuchillo (Espalda)</span>
       <span><kbd>Espacio</kbd> Dash</span>
       <span><kbd>Shift</kbd> Correr</span>
     `;
@@ -286,6 +287,7 @@ function updateControlsLegend() {
       <span><kbd>1-9</kbd>,<kbd>0</kbd> Armas y Objetos (10)</span>
       <span><kbd>R</kbd> Recargar</span>
       <span><kbd>E</kbd> Abrir / Armario</span>
+      <span><kbd>V</kbd> Cuchillo (Espalda)</span>
       <span><kbd>Espacio</kbd> Dash</span>
       <span><kbd>Shift</kbd> Correr</span>
     `;
@@ -518,9 +520,11 @@ const uiCallbacks = {
     const activeItem = eng.getActiveSlotItem(p);
     if (activeItem.kind === 'weapon') {
       const wpn = WEAPONS[activeItem.id] || WEAPONS.PISTOL_S;
+      const res = p.reserveAmmo ? (p.reserveAmmo[wpn.id] ?? Infinity) : Infinity;
+      const resTxt = res === Infinity ? '∞' : res;
       weaponName.textContent = `${wpn.icon} ${wpn.shortName}`;
       weaponAmmo.textContent =
-        p.reloadTimer > 0 ? 'RECARGANDO...' : `${p.ammoInMag[wpn.id] ?? 0} / ${wpn.magSize}`;
+        p.reloadTimer > 0 ? 'RECARGANDO...' : `${p.ammoInMag[wpn.id] ?? 0}/${wpn.magSize} (${resTxt})`;
     } else {
       const gad = GADGETS[activeItem.id] || GADGETS.C4;
       const cnt = p.gadgetCharges[gad.id] ?? 0;
