@@ -6,6 +6,7 @@ import {
   ENEMY_KIND,
   GADGETS,
   LOOT_TYPES,
+  OPERATIVE_SKINS,
   PICKUP_TYPES,
   PROP_TYPES,
   TILE_SIZE,
@@ -265,6 +266,21 @@ export class InfiltrationRenderer {
       }
     }
 
+    // Manchas de sangre persistentes (Modo Normal / Carnicería)
+    if (Array.isArray(level.bloodStains) && level.bloodStains.length > 0) {
+      for (const bs of level.bloodStains) {
+        if (bs.x < camX - 20 || bs.x > camX + VIEW_W + 20 || bs.y < camY - 20 || bs.y > camY + VIEW_H + 20) continue;
+        ctx.fillStyle = 'rgba(127, 29, 29, 0.72)';
+        ctx.beginPath();
+        ctx.arc(bs.x, bs.y, bs.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(185, 28, 28, 0.55)';
+        ctx.beginPath();
+        ctx.arc(bs.x - 1, bs.y - 1, Math.max(1.5, bs.r * 0.55), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
     // Raíles metálicos de las cámaras móviles horizontales y verticales
     for (const e of engine.enemies) {
       if (e.kind === ENEMY_KIND.CAM_RAIL_H && typeof e.railMin === 'number') {
@@ -483,7 +499,7 @@ export class InfiltrationRenderer {
       ctx.fillRect(Math.round(pt.x), Math.round(pt.y), pt.size, pt.size);
     }
 
-    // Mira circular 360° (A/D giran en círculo, W/S ajustan radio según el arma)
+    // Mira circular 360° o puntero libre de ratón
     if (localPlayer && !localPlayer.downed && !localPlayer.hiddenInPropId && engine.state === GAME_STATE.PLAYING) {
       const activeItem = engine.getActiveSlotItem
         ? engine.getActiveSlotItem(localPlayer)
@@ -491,7 +507,8 @@ export class InfiltrationRenderer {
       const def = activeItem?.kind === 'gadget'
         ? GADGETS[activeItem.id]
         : WEAPONS[activeItem?.id || 'PISTOL_S'];
-      this._drawAimReticle(ctx, localPlayer, activeItem, { adjustable: Boolean(def?.adjustableAim) }, engine.frame);
+      const isMouseMode = engine.settings?.controlScheme === 'wasd_mouse';
+      this._drawAimReticle(ctx, localPlayer, activeItem, { adjustable: Boolean(def?.adjustableAim), isMouseMode }, engine.frame);
     }
 
     ctx.font = 'bold 9px monospace';
@@ -509,7 +526,9 @@ export class InfiltrationRenderer {
     this._drawSpeechBubbles(ctx, engine, camX, camY);
 
     // Efecto climático sutil del bioma
-    this._drawWeather(ctx, biome, engine.frame);
+    if (engine.settings?.weatherEnabled !== false) {
+      this._drawWeather(ctx, biome, engine.frame);
+    }
     this._drawScreenOverlays(ctx, engine);
     this._drawMinimap(ctx, engine);
   }
@@ -524,14 +543,16 @@ export class InfiltrationRenderer {
     const isAdjustable = Boolean(aimProfile && aimProfile.adjustable);
     const mainCol = isGadget ? '#38bdf8' : '#facc15';
 
-    // Órbita circular visible alrededor del jugador (su diámetro varía por arma / W-S)
+    // Órbita circular visible alrededor del jugador (en modo circular A/D + W/S)
     ctx.save();
-    ctx.strokeStyle = isGadget ? 'rgba(56, 189, 248, 0.14)' : 'rgba(250, 204, 21, 0.14)';
-    ctx.lineWidth = 1;
-    ctx.setLineDash([4, 6]);
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, orbitR, 0, Math.PI * 2);
-    ctx.stroke();
+    if (!aimProfile?.isMouseMode) {
+      ctx.strokeStyle = isGadget ? 'rgba(56, 189, 248, 0.14)' : 'rgba(250, 204, 21, 0.14)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 6]);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, orbitR, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     // Línea punteada suave desde el cañón hasta la mira 360°
     ctx.strokeStyle = isGadget ? 'rgba(56, 189, 248, 0.36)' : 'rgba(250, 204, 21, 0.36)';
@@ -1094,9 +1115,10 @@ export class InfiltrationRenderer {
 
     ctx.rotate(p.aimAngle);
 
-    ctx.fillStyle = '#2b3a22';
+    const skin = OPERATIVE_SKINS[p.skin] || OPERATIVE_SKINS.COMMANDO;
+    ctx.fillStyle = skin.trim || '#2b3a22';
     ctx.fillRect(-7, -8, 14, 16);
-    ctx.fillStyle = p.color || '#4ade80';
+    ctx.fillStyle = skin.coat || p.color || '#4ade80';
     ctx.fillRect(-5, -7, 10, 14);
 
     ctx.fillStyle = '#1e293b';
@@ -1104,10 +1126,20 @@ export class InfiltrationRenderer {
     ctx.fillStyle = '#94a3b8';
     ctx.fillRect(14, 2, 4, 2);
 
-    ctx.fillStyle = '#fcd34d';
+    ctx.fillStyle = skin.visor || '#fcd34d';
     ctx.fillRect(-4, -4, 8, 8);
-    ctx.fillStyle = isLocal ? '#14532d' : '#1e293b';
+    ctx.fillStyle = skin.helmet || (isLocal ? '#14532d' : '#1e293b');
     ctx.fillRect(-5, -5, 7, 9);
+
+    if (p.skin === 'MEDIC_SPEC') {
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(-3, -1, 4, 2);
+      ctx.fillRect(-2, -2, 2, 4);
+    } else if (p.skin === 'NIGHT_OPS' || p.skin === 'CYBER') {
+      ctx.fillStyle = skin.visor;
+      ctx.fillRect(1, -3, 2, 2);
+      ctx.fillRect(1, 1, 2, 2);
+    }
 
     ctx.restore();
 

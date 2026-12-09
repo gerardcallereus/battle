@@ -30,6 +30,7 @@ export class NetworkRoomManager {
     this.roomCode = '';
     this.localSlot = 0;
     this.localName = 'ALFA';
+    this.localSkin = 'COMMANDO';
 
     this.peer = null;
     this.hostConn = null; // Solo en client
@@ -77,7 +78,7 @@ export class NetworkRoomManager {
   }
 
   // ==================== CREAR SALA (HOST) ====================
-  createRoom(playerName = '') {
+  createRoom(playerName = '', playerSkin = 'COMMANDO') {
     this.disconnect();
     const PeerClass = window.Peer;
     if (!PeerClass) {
@@ -89,11 +90,13 @@ export class NetworkRoomManager {
     this.localSlot = 0;
     this.roomCode = generateRoomCode(5);
     this.localName = (playerName || CALLSIGNS[0]).trim().slice(0, 12) || CALLSIGNS[0];
+    this.localSkin = playerSkin || 'COMMANDO';
     this.roster = [
       {
         slot: 0,
         name: this.localName,
         color: SQUAD_COLORS[0],
+        skin: this.localSkin,
         isHost: true,
       },
     ];
@@ -150,10 +153,12 @@ export class NetworkRoomManager {
 
       this.clientConns.set(assignedSlot, conn);
       const defaultName = CALLSIGNS[assignedSlot];
+      const defaultSkins = ['COMMANDO', 'WINTER', 'DESERT', 'NIGHT_OPS'];
       const member = {
         slot: assignedSlot,
         name: defaultName,
         color: SQUAD_COLORS[assignedSlot],
+        skin: defaultSkins[assignedSlot % defaultSkins.length],
         isHost: false,
       };
       this.roster.push(member);
@@ -173,10 +178,11 @@ export class NetworkRoomManager {
 
     conn.on('data', (msg) => {
       if (!msg || typeof msg !== 'object') return;
-      if (msg.t === 'hello_name' && assignedSlot !== -1) {
+      if ((msg.t === 'hello_name' || msg.t === 'hello_profile') && assignedSlot !== -1) {
         const entry = this.roster.find((r) => r.slot === assignedSlot);
-        if (entry && msg.name) {
-          entry.name = String(msg.name).trim().slice(0, 12) || CALLSIGNS[assignedSlot];
+        if (entry) {
+          if (msg.name) entry.name = String(msg.name).trim().slice(0, 12) || CALLSIGNS[assignedSlot];
+          if (msg.skin) entry.skin = String(msg.skin).slice(0, 24);
           this._broadcastRoster();
           this.cb.onRosterChange?.(this.roster);
         }
@@ -212,8 +218,24 @@ export class NetworkRoomManager {
     }
   }
 
+  updateLocalProfile(name, skin) {
+    this.localName = (name || this.localName || CALLSIGNS[this.localSlot] || 'ALFA').trim().slice(0, 12);
+    this.localSkin = skin || this.localSkin || 'COMMANDO';
+    if (this.role === 'host') {
+      const me = this.roster.find((r) => r.slot === 0);
+      if (me) {
+        me.name = this.localName;
+        me.skin = this.localSkin;
+        this._broadcastRoster();
+        this.cb.onRosterChange?.(this.roster);
+      }
+    } else if (this.role === 'client' && this.hostConn?.open) {
+      this.hostConn.send({ t: 'hello_profile', name: this.localName, skin: this.localSkin });
+    }
+  }
+
   // ==================== UNIRSE A SALA (CLIENT) ====================
-  joinRoom(rawCode, playerName = '') {
+  joinRoom(rawCode, playerName = '', playerSkin = 'WINTER') {
     const cleanCode = String(rawCode || '')
       .toUpperCase()
       .replace(/[^A-Z0-9]/g, '')
@@ -234,6 +256,7 @@ export class NetworkRoomManager {
     this.role = 'client';
     this.roomCode = cleanCode;
     this.localName = (playerName || '').trim().slice(0, 12);
+    this.localSkin = playerSkin || 'WINTER';
 
     this.cb.onStatus?.(`Conectando a la sala ${cleanCode}...`);
 
@@ -249,9 +272,7 @@ export class NetworkRoomManager {
       this.hostConn = conn;
 
       conn.on('open', () => {
-        if (this.localName) {
-          conn.send({ t: 'hello_name', name: this.localName });
-        }
+        conn.send({ t: 'hello_profile', name: this.localName, skin: this.localSkin });
       });
 
       conn.on('data', (msg) => {
@@ -262,9 +283,7 @@ export class NetworkRoomManager {
         } else if (msg.t === 'welcome') {
           this.localSlot = msg.slot;
           this.roster = msg.roster || [];
-          if (this.localName) {
-            conn.send({ t: 'hello_name', name: this.localName });
-          }
+          conn.send({ t: 'hello_profile', name: this.localName, skin: this.localSkin });
           this.cb.onRoomReady?.({
             role: 'client',
             roomCode: this.roomCode,

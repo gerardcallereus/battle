@@ -370,3 +370,59 @@ export const COMBATANT_KINDS = new Set([
   'PATROL', 'OFFICER', 'DOG', 'FLAMER', 'BAZOOKA', 'SNIPER', 'GRENADIER',
   'ELITE', 'HEAVY', 'DRONE', 'MEDIC', 'CHEMIST', 'TESLA_TROOPER', 'MORTAR', 'ASSASSIN', 'ENGINEER',
 ]);
+
+// ==================== SKINS PERSONALIZADAS DE OPERATIVO ====================
+export const OPERATIVE_SKINS = {
+  COMMANDO: {
+    id: 'COMMANDO', name: 'Boina Verde', badge: '🟢',
+    coat: '#4ade80', trim: '#166534', helmet: '#14532d', visor: '#fcd34d',
+  },
+  WINTER: {
+    id: 'WINTER', name: 'Fantasma Ártico', badge: '❄️',
+    coat: '#e2e8f0', trim: '#94a3b8', helmet: '#cbd5e1', visor: '#38bdf8',
+  },
+  DESERT: {
+    id: 'DESERT', name: 'Escorpión Arena', badge: '🏜️',
+    coat: '#eab308', trim: '#a16207', helmet: '#ca8a04', visor: '#78350f',
+  },
+  NIGHT_OPS: {
+    id: 'NIGHT_OPS', name: 'Sombra Nocturna', badge: '🕶️',
+    coat: '#1e293b', trim: '#475569', helmet: '#09090b', visor: '#4ade80',
+  },
+  MEDIC_SPEC: {
+    id: 'MEDIC_SPEC', name: 'Médico Táctico', badge: '➕',
+    coat: '#cbd5e1', trim: '#ef4444', helmet: '#f8fafc', visor: '#fcd34d',
+  },
+  PARATROOPER: {
+    id: 'PARATROOPER', name: 'Paracaidista 101', badge: '🪂',
+    coat: '#84cc16', trim: '#3f6212', helmet: '#4d7c0f', visor: '#fb923c',
+  },
+  CRIMSON: {
+    id: 'CRIMSON', name: 'Saboteador Carmesí', badge: '🔥',
+    coat: '#dc2626', trim: '#facc15', helmet: '#7f1d1d', visor: '#fef08a',
+  },
+  CYBER: {
+    id: 'CYBER', name: 'Agente Tesla', badge: '⚡',
+    coat: '#0284c7', trim: '#38bdf8', helmet: '#0f172a', visor: '#67e8f9',
+  },
+};
+
+export const SKIN_ORDER = Object.keys(OPERATIVE_SKINS);
+
+export const DEFAULT_SETTINGS = {
+  controlScheme: 'arrows_wasd_circle', // 'arrows_wasd_circle' | 'wasd_mouse'
+  aimSpeed: 1.0,                       // 0.65 .. 1.6
+  goreLevel: 'normal',                 // 'off' | 'normal' | 'carnage'
+  difficulty: 'soldier',               // 'recruit' | 'soldier' | 'veteran' | 'nightmare'
+  weatherEnabled: true,
+  screenShake: true,
+  banterFrequency: 'normal',           // 'off' | 'normal' | 'chatty'
+  sfxVolume: 1.0,                      // 0 | 0.5 | 1.0
+};
+
+export const DIFFICULTY_PROFILES = {
+  recruit: { label: 'Recluta', hpMult: 0.75, dmgMult: 0.75, suspMult: 0.78 },
+  soldier: { label: 'Soldado', hpMult: 1.0, dmgMult: 1.0, suspMult: 1.0 },
+  veteran: { label: 'Veterano', hpMult: 1.32, dmgMult: 1.28, suspMult: 1.22 },
+  nightmare: { label: 'Pesadilla Wolfenstein', hpMult: 1.68, dmgMult: 1.6, suspMult: 1.45 },
+};

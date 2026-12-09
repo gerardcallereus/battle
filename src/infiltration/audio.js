@@ -4,7 +4,13 @@ class TacticalAudio {
   constructor() {
     this.ctx = null;
     this.muted = false;
+    this.volume = 1.0;
     this.noiseBuffer = null;
+  }
+
+  setVolume(v) {
+    this.volume = Math.max(0, Math.min(1, Number(v) || 0));
+    this.muted = this.volume <= 0;
   }
 
   ensure() {
@@ -36,7 +42,7 @@ class TacticalAudio {
 
   _tone(freq, dur, type = 'square', vol = 0.07, delay = 0, endFreq = null) {
     const ctx = this.ensure();
-    if (!ctx) return;
+    if (!ctx || this.volume <= 0) return;
     const t0 = ctx.currentTime + delay;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -45,7 +51,7 @@ class TacticalAudio {
     if (endFreq !== null) {
       osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t0 + dur);
     }
-    gain.gain.setValueAtTime(vol, t0);
+    gain.gain.setValueAtTime(Math.max(0.001, vol * this.volume), t0);
     gain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
     osc.connect(gain);
     gain.connect(ctx.destination);
@@ -55,7 +61,7 @@ class TacticalAudio {
 
   _noise(dur, freq = 900, vol = 0.12, delay = 0, filterType = 'lowpass') {
     const ctx = this.ensure();
-    if (!ctx || !this.noiseBuffer) return;
+    if (!ctx || !this.noiseBuffer || this.volume <= 0) return;
     const t0 = ctx.currentTime + delay;
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
@@ -63,7 +69,7 @@ class TacticalAudio {
     flt.type = filterType;
     flt.frequency.setValueAtTime(freq, t0);
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(vol, t0);
+    gain.gain.setValueAtTime(Math.max(0.001, vol * this.volume), t0);
     gain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
     src.connect(flt);
     flt.connect(gain);

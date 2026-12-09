@@ -6,6 +6,8 @@ import {
   CAMERA_KINDS,
   CELL,
   COMBATANT_KINDS,
+  DEFAULT_SETTINGS,
+  DIFFICULTY_PROFILES,
   ENEMY_DEFS,
   ENEMY_KIND,
   GADGET_ORDER,
@@ -105,7 +107,13 @@ export class InfiltrationEngine {
     this.playerIdleLineTimer = 420;
 
     this.camera = { x: 0, y: 0, shake: 0 };
-    this.startRun([{ slot: 0, name: 'ALFA', color: SQUAD_COLORS[0] }], 12345, false);
+    this.settings = { ...DEFAULT_SETTINGS };
+    this.startRun([{ slot: 0, name: 'ALFA', color: SQUAD_COLORS[0], skin: 'COMMANDO' }], 12345, false);
+  }
+
+  applySettings(newSettings) {
+    this.settings = { ...DEFAULT_SETTINGS, ...(newSettings || {}) };
+    sfx.setVolume(this.settings.sfxVolume ?? 1.0);
   }
 
   get player() {
@@ -150,11 +158,12 @@ export class InfiltrationEngine {
     p.aimOffY = Math.sin(p.aimAngle) * p.aimDist;
   }
 
-  _createOperative(slot, name, color, x, y) {
+  _createOperative(slot, name, color, x, y, skin = 'COMMANDO') {
     return {
       slot,
       name: name || CALLSIGNS[slot] || `OP-${slot + 1}`,
       color: color || SQUAD_COLORS[slot % SQUAD_COLORS.length],
+      skin: skin || 'COMMANDO',
       x, y,
       vx: 0, vy: 0, // Velocidad interpolada fluida
       radius: 10,
@@ -294,6 +303,9 @@ export class InfiltrationEngine {
       if (b.life <= 0) this.speechBubbles.splice(i, 1);
     }
 
+    if (this.settings.banterFrequency === 'off') return;
+    const isChatty = this.settings.banterFrequency === 'chatty';
+
     // Respuesta programada de conversación entre dos guardias
     if (this.scheduledReply) {
       this.scheduledReply.delay--;
@@ -309,9 +321,9 @@ export class InfiltrationEngine {
     // Frases aleatorias del jugador cuando explora tranquilo
     this.playerIdleLineTimer--;
     if (this.playerIdleLineTimer <= 0) {
-      this.playerIdleLineTimer = 460 + Math.floor(Math.random() * 340);
+      this.playerIdleLineTimer = (isChatty ? 240 : 460) + Math.floor(Math.random() * (isChatty ? 180 : 340));
       const p = this.player;
-      if (p && !p.downed && this.globalAlert === ALERT_STATE.HIDDEN && Math.random() < 0.7) {
+      if (p && !p.downed && this.globalAlert === ALERT_STATE.HIDDEN && Math.random() < (isChatty ? 0.9 : 0.7)) {
         this.sayPlayer(p, pickPlayerLine('IDLE_RANDOM'), 175);
       }
     }
@@ -319,7 +331,7 @@ export class InfiltrationEngine {
     // Charlas entre enemigos cercanos cuando no pasa nada (o monólogos graciosos)
     this.idleBanterTimer--;
     if (this.idleBanterTimer <= 0) {
-      this.idleBanterTimer = 175 + Math.floor(Math.random() * 140);
+      this.idleBanterTimer = (isChatty ? 95 : 175) + Math.floor(Math.random() * (isChatty ? 80 : 140));
       const visibleCalm = this.enemies.filter(
         (e) =>
           e.aiState === 'PATROL' &&
@@ -365,8 +377,8 @@ export class InfiltrationEngine {
     this.totalAlarms = 0;
     this.totalSecrets = 0;
 
-    const activeRoster = roster && roster.length > 0 ? roster : [{ slot: 0, name: 'ALFA', color: SQUAD_COLORS[0] }];
-    this.players = activeRoster.map((m) => this._createOperative(m.slot, m.name, m.color, 0, 0));
+    const activeRoster = roster && roster.length > 0 ? roster : [{ slot: 0, name: 'ALFA', color: SQUAD_COLORS[0], skin: 'COMMANDO' }];
+    this.players = activeRoster.map((m) => this._createOperative(m.slot, m.name, m.color, 0, 0, m.skin));
     this.loadLevel(1);
     this.state = startPlaying ? GAME_STATE.PLAYING : GAME_STATE.BRIEFING;
     if (startPlaying && this.player) {
@@ -445,7 +457,9 @@ export class InfiltrationEngine {
     this._pickupId = 1;
     this._spawnedDroneSeq = 1;
 
-    const hpScale = 1 + (this.depth - 1) * 0.08;
+    this.level.bloodStains = [];
+    const diff = DIFFICULTY_PROFILES[this.settings.difficulty] || DIFFICULTY_PROFILES.soldier;
+    const hpScale = (1 + (this.depth - 1) * 0.08) * diff.hpMult;
     this.enemies = lvl.enemies.map((def, idx) => {
       const base = ENEMY_DEFS[def.kind];
       return {
@@ -492,7 +506,7 @@ export class InfiltrationEngine {
         burstLeft: 3,
         tripCooldown: 0,
         visionPoly: [],
-        dmgMult: 1 + (this.depth - 1) * 0.06,
+        dmgMult: (1 + (this.depth - 1) * 0.06) * diff.dmgMult,
         phase: idx * 0.85,
       };
     });
@@ -514,9 +528,10 @@ export class InfiltrationEngine {
       if (existing) {
         existing.name = member.name;
         existing.color = member.color;
+        if (member.skin) existing.skin = member.skin;
       } else {
         const anchor = this.players.find((p) => !p.downed) || this.level.playerSpawn;
-        const op = this._createOperative(member.slot, member.name, member.color, anchor.x, anchor.y);
+        const op = this._createOperative(member.slot, member.name, member.color, anchor.x, anchor.y, member.skin);
         for (const wid of sharedWeapons) {
           if (!op.unlockedWeapons.includes(wid)) op.unlockedWeapons.push(wid);
           this.ensureHotbarEntry(op, 'weapon', wid, false);
@@ -663,45 +678,64 @@ export class InfiltrationEngine {
 
   buildLocalInputState(consumePending = false) {
     const p = this.player;
+    const isMouseMode = this.settings.controlScheme === 'wasd_mouse';
 
-    // 1. MOVIMIENTO FLUIDO CON LAS FLECHAS (↑ ↓ ← →)
+    // 1. MOVIMIENTO: WASD en modo Ratón, o Flechas en modo Mira Circular
     let mx = 0;
     let my = 0;
-    if (this.keys.has('ArrowUp')) my -= 1;
-    if (this.keys.has('ArrowDown')) my += 1;
-    if (this.keys.has('ArrowLeft')) mx -= 1;
-    if (this.keys.has('ArrowRight')) mx += 1;
+    if (isMouseMode) {
+      if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) my -= 1;
+      if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) my += 1;
+      if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) mx -= 1;
+      if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) mx += 1;
+    } else {
+      if (this.keys.has('ArrowUp')) my -= 1;
+      if (this.keys.has('ArrowDown')) my += 1;
+      if (this.keys.has('ArrowLeft')) mx -= 1;
+      if (this.keys.has('ArrowRight')) mx += 1;
+    }
     if (mx !== 0 && my !== 0) {
       mx *= Math.SQRT1_2;
       my *= Math.SQRT1_2;
     }
 
-    // 2. MIRA CIRCULAR 360° CON WASD: A/D giran en círculo, W/S ajustan el diámetro (solo armas ajustables)
+    // 2. MIRA 360°: Ratón libre en modo wasd_mouse, o A/D círculo + W/S radio en modo teclado
     if (p) {
       const prof = this.getAimProfile(this.getActiveSlotItem(p));
-      const rotSpeed = 0.058;
-      if (this.keys.has('KeyA')) p.aimAngle -= rotSpeed; // Sentido antihorario
-      if (this.keys.has('KeyD')) p.aimAngle += rotSpeed; // Sentido horario
-
-      if (prof.adjustable) {
-        if (typeof p.aimDist !== 'number') p.aimDist = prof.dist;
-        const distStep = 3.2;
-        if (this.keys.has('KeyW')) p.aimDist += distStep;
-        if (this.keys.has('KeyS')) p.aimDist -= distStep;
-        p.aimDist = Math.max(prof.minDist, Math.min(prof.maxDist, p.aimDist));
-      } else {
-        // Armas con distancia fija según el arma
-        p.aimDist = prof.dist;
-      }
-
-      if (this.mouse.active && this.mouse.leftDown) {
+      if (isMouseMode) {
         const wx = this.mouse.viewX + this.camera.x;
         const wy = this.mouse.viewY + this.camera.y;
         const dx = wx - p.x;
         const dy = wy - p.y;
         p.aimAngle = Math.atan2(dy, dx);
+        const rawD = Math.hypot(dx, dy);
+        p.aimDist = prof.adjustable
+          ? Math.max(prof.minDist, Math.min(prof.maxDist, rawD))
+          : Math.max(32, Math.min(Math.max(prof.dist, 175), rawD));
+      } else {
+        const rotSpeed = 0.058 * (this.settings.aimSpeed || 1.0);
+        if (this.keys.has('KeyA')) p.aimAngle -= rotSpeed; // Sentido antihorario
+        if (this.keys.has('KeyD')) p.aimAngle += rotSpeed; // Sentido horario
+
         if (prof.adjustable) {
-          p.aimDist = Math.max(prof.minDist, Math.min(prof.maxDist, Math.hypot(dx, dy)));
+          if (typeof p.aimDist !== 'number') p.aimDist = prof.dist;
+          const distStep = 3.2 * (this.settings.aimSpeed || 1.0);
+          if (this.keys.has('KeyW')) p.aimDist += distStep;
+          if (this.keys.has('KeyS')) p.aimDist -= distStep;
+          p.aimDist = Math.max(prof.minDist, Math.min(prof.maxDist, p.aimDist));
+        } else {
+          p.aimDist = prof.dist;
+        }
+
+        if (this.mouse.active && this.mouse.leftDown) {
+          const wx = this.mouse.viewX + this.camera.x;
+          const wy = this.mouse.viewY + this.camera.y;
+          const dx = wx - p.x;
+          const dy = wy - p.y;
+          p.aimAngle = Math.atan2(dy, dx);
+          if (prof.adjustable) {
+            p.aimDist = Math.max(prof.minDist, Math.min(prof.maxDist, Math.hypot(dx, dy)));
+          }
         }
       }
 
@@ -1824,7 +1858,13 @@ export class InfiltrationEngine {
     }
 
     e.hp -= dmg;
-    if (b.type !== 'flame') this._spawnParticles(b.x, b.y, b.type === 'tesla' ? '#38bdf8' : def.mech ? '#fbbf24' : '#b91c1c', 4, 1.8);
+    if (b.type !== 'flame') {
+      if (!def.mech && b.type !== 'tesla') {
+        this._spawnBloodSplatter(b.x, b.y, 0.7, Math.atan2(b.vy, b.vx));
+      } else {
+        this._spawnParticles(b.x, b.y, b.type === 'tesla' ? '#38bdf8' : '#fbbf24', 4, 1.8);
+      }
+    }
 
     if (e.hp <= 0) {
       this._killEnemy(ei, b.ownerSlot);
@@ -1864,7 +1904,7 @@ export class InfiltrationEngine {
       this._sfx('explosion', false);
       this._spawnParticles(e.x, e.y, '#f97316', 16, 3.0);
     } else {
-      this._spawnParticles(e.x, e.y, '#991b1b', 12, 2.4);
+      this._spawnBloodSplatter(e.x, e.y, 1.8);
     }
 
     if (e.kind === ENEMY_KIND.FLAMER) {
@@ -1891,9 +1931,49 @@ export class InfiltrationEngine {
     this.enemies.splice(ei, 1);
   }
 
+  _spawnBloodSplatter(x, y, intensity = 1, angle = null) {
+    const gore = this.settings?.goreLevel || 'normal';
+    if (gore === 'off') {
+      this._spawnParticles(x, y, '#cbd5e1', Math.round(3 * intensity), 1.6);
+      return;
+    }
+    const isCarnage = gore === 'carnage';
+    const count = Math.round((isCarnage ? 15 : 5) * intensity);
+    for (let i = 0; i < count; i++) {
+      const a = angle !== null && Math.random() < 0.65
+        ? angle + (Math.random() - 0.5) * 0.9
+        : Math.random() * Math.PI * 2;
+      const spd = (0.7 + Math.random() * (isCarnage ? 3.8 : 2.1)) * Math.min(1.5, intensity);
+      this.particles.push({
+        x, y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        size: isCarnage && Math.random() < 0.45 ? 3 : 2,
+        color: Math.random() < 0.45 ? '#7f1d1d' : '#dc2626',
+        life: (isCarnage ? 22 : 12) + Math.floor(Math.random() * 14),
+      });
+    }
+    if (isCarnage && this.level && Array.isArray(this.level.bloodStains)) {
+      const stains = intensity > 1.2 ? 3 : 1;
+      for (let s = 0; s < stains; s++) {
+        const a = angle !== null ? angle + (Math.random() - 0.5) * 1.1 : Math.random() * Math.PI * 2;
+        const d = s === 0 ? 0 : 4 + Math.random() * 10;
+        this.level.bloodStains.push({
+          x: Math.round(x + Math.cos(a) * d),
+          y: Math.round(y + Math.sin(a) * d),
+          r: Math.round((s === 0 ? 5 : 3) + Math.random() * 5 * intensity),
+        });
+      }
+      if (this.level.bloodStains.length > 220) {
+        this.level.bloodStains.splice(0, this.level.bloodStains.length - 220);
+      }
+    }
+  }
+
   _damageOperative(op, amount) {
     if (op.downed || op.hiddenInPropId) return;
     if (op.slot === this.localSlot) this.camera.shake = Math.max(this.camera.shake, 4);
+    this._spawnBloodSplatter(op.x, op.y, 0.8);
     const prevHp = op.hp;
     if (op.armor > 0) {
       const absorbed = Math.min(op.armor, Math.round(amount * 0.7));
@@ -2190,7 +2270,8 @@ export class InfiltrationEngine {
     if (seen) {
       const detMult = this.hasAbility(seen, 'GHOST_BOOTS') ? 0.75 : 1.0;
       const prev = e.suspicion;
-      e.suspicion = Math.min(1, e.suspicion + 0.044 * detMult);
+      const diff = DIFFICULTY_PROFILES[this.settings.difficulty] || DIFFICULTY_PROFILES.soldier;
+      e.suspicion = Math.min(1, e.suspicion + 0.044 * detMult * diff.suspMult);
       if (prev < 0.25 && e.suspicion >= 0.25) this._sfx('suspicion');
 
       if (e.kind === ENEMY_KIND.CAMERA) {
@@ -2802,7 +2883,11 @@ export class InfiltrationEngine {
       this.afterimages[i].life--;
       if (this.afterimages[i].life <= 0) this.afterimages.splice(i, 1);
     }
-    if (this.camera.shake > 0) this.camera.shake = Math.max(0, this.camera.shake * 0.85 - 0.15);
+    if (!this.settings.screenShake) {
+      this.camera.shake = 0;
+    } else if (this.camera.shake > 0) {
+      this.camera.shake = Math.max(0, this.camera.shake * 0.85 - 0.15);
+    }
   }
 
   _updateCamera() {
@@ -2859,8 +2944,9 @@ export class InfiltrationEngine {
       ms: this.level.mortarStrikes.map((m) => ({ x: Math.round(m.x), y: Math.round(m.y), r: m.r, fuse: m.fuse, maxFuse: m.maxFuse })),
       dc: this.decoys.map((d) => ({ x: Math.round(d.x), y: Math.round(d.y) })),
       sb: this.speechBubbles.map((b) => ({ sid: b.speakerId, x: Math.round(b.x), y: Math.round(b.y), text: b.text, st: b.style })),
+      bs: (this.level.bloodStains || []).slice(-120),
       pl: this.players.map((p) => ({
-        slot: p.slot, name: p.name, color: p.color,
+        slot: p.slot, name: p.name, color: p.color, skin: p.skin,
         x: r1(p.x), y: r1(p.y),
         aimAngle: Math.round(p.aimAngle * 100) / 100,
         aimOffX: Math.round(p.aimOffX),
@@ -2961,6 +3047,7 @@ export class InfiltrationEngine {
     lvl.smokes = snap.sm || [];
     lvl.gasClouds = snap.gc || [];
     lvl.mortarStrikes = snap.ms || [];
+    if (Array.isArray(snap.bs)) lvl.bloodStains = snap.bs;
     this.decoys = snap.dc || [];
     if (Array.isArray(snap.sb)) {
       this.speechBubbles = snap.sb.map((b) => ({

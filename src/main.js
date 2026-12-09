@@ -3,33 +3,29 @@ import {
   ABILITIES,
   ALERT_STATE,
   BIOMES,
+  DEFAULT_SETTINGS,
   GADGETS,
+  OPERATIVE_SKINS,
+  SKIN_ORDER,
   VIEW_H,
   VIEW_W,
   WEAPONS,
 } from './infiltration/config.js';
-import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js?v=7';
-import { NetworkRoomManager } from './infiltration/network.js?v=7';
-import { InfiltrationRenderer } from './infiltration/renderer.js?v=7';
+import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js?v=8';
+import { NetworkRoomManager } from './infiltration/network.js?v=8';
+import { InfiltrationRenderer } from './infiltration/renderer.js?v=8';
+
+const STORAGE_SETTINGS_KEY = 'ironEagleSettings_v1';
+const STORAGE_PROFILE_KEY = 'ironEagleProfile_v1';
 
 const BIOME_ICONS = {
-  FOREST: '🌲',
-  SNOW: '❄️',
-  DESERT: '🏜️',
-  JUNGLE: '🌴',
-  MOUNTAIN: '⛰️',
-  EARTH: '🟤',
-  CASTLE: '🏰',
+  FOREST: '🌲', SNOW: '❄️', DESERT: '🏜️', JUNGLE: '🌴',
+  MOUNTAIN: '⛰️', EARTH: '🟤', CASTLE: '🏰',
 };
 
 const BIOME_SHORT = {
-  FOREST: 'Selva Negra',
-  SNOW: 'Glacial',
-  DESERT: 'Desierto',
-  JUNGLE: 'Jungla',
-  MOUNTAIN: 'Montaña',
-  EARTH: 'Trincheras',
-  CASTLE: 'Imperial',
+  FOREST: 'Selva Negra', SNOW: 'Glacial', DESERT: 'Desierto', JUNGLE: 'Jungla',
+  MOUNTAIN: 'Montaña', EARTH: 'Trincheras', CASTLE: 'Imperial',
 };
 
 const SLOT_KEY_LABELS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
@@ -47,17 +43,40 @@ const abilityStrip = document.getElementById('abilityStrip');
 const weaponName = document.getElementById('weaponName');
 const weaponAmmo = document.getElementById('weaponAmmo');
 const hotbarStrip = document.getElementById('hotbarStrip');
+const controlsBar = document.getElementById('controlsBar');
 const muteBtn = document.getElementById('muteBtn');
 
 const briefingModal = document.getElementById('briefingModal');
+const tabBtnMission = document.getElementById('tabBtnMission');
+const tabBtnOperative = document.getElementById('tabBtnOperative');
+const tabBtnSettings = document.getElementById('tabBtnSettings');
+const tabMission = document.getElementById('tabMission');
+const tabOperative = document.getElementById('tabOperative');
+const tabSettings = document.getElementById('tabSettings');
+
 const menuMainView = document.getElementById('menuMainView');
 const lobbyView = document.getElementById('lobbyView');
+const summaryProfileText = document.getElementById('summaryProfileText');
+const quickEditProfileBtn = document.getElementById('quickEditProfileBtn');
 const inputNick = document.getElementById('inputNick');
 const inputRoomCode = document.getElementById('inputRoomCode');
 const createRoomBtn = document.getElementById('createRoomBtn');
 const joinRoomBtn = document.getElementById('joinRoomBtn');
 const startSoloBtn = document.getElementById('startSoloBtn');
 const netStatusMsg = document.getElementById('netStatusMsg');
+
+const skinPreviewCanvas = document.getElementById('skinPreviewCanvas');
+const skinPreviewName = document.getElementById('skinPreviewName');
+const skinGrid = document.getElementById('skinGrid');
+
+const cfgControlScheme = document.getElementById('cfgControlScheme');
+const cfgGore = document.getElementById('cfgGore');
+const cfgDifficulty = document.getElementById('cfgDifficulty');
+const cfgAimSpeed = document.getElementById('cfgAimSpeed');
+const cfgBanter = document.getElementById('cfgBanter');
+const cfgVolume = document.getElementById('cfgVolume');
+const cfgWeather = document.getElementById('cfgWeather');
+const cfgShake = document.getElementById('cfgShake');
 
 const lobbyCodeDisplay = document.getElementById('lobbyCodeDisplay');
 const copyCodeBtn = document.getElementById('copyCodeBtn');
@@ -85,6 +104,33 @@ let net = null;
 let needFullHistoryBroadcast = false;
 let renderedAbilitiesKey = '';
 
+// Cargar perfil y configuración persistentes
+function loadJsonStorage(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? { ...fallback, ...JSON.parse(raw) } : { ...fallback };
+  } catch {
+    return { ...fallback };
+  }
+}
+
+const userProfile = loadJsonStorage(STORAGE_PROFILE_KEY, { name: 'ALFA', skin: 'COMMANDO' });
+const userSettings = loadJsonStorage(STORAGE_SETTINGS_KEY, DEFAULT_SETTINGS);
+
+inputNick.value = userProfile.name || 'ALFA';
+
+function saveProfile() {
+  try {
+    localStorage.setItem(STORAGE_PROFILE_KEY, JSON.stringify(userProfile));
+  } catch {}
+}
+
+function saveSettings() {
+  try {
+    localStorage.setItem(STORAGE_SETTINGS_KEY, JSON.stringify(userSettings));
+  } catch {}
+}
+
 // Construir los 10 botones del cinturón táctico (teclas 1..9 y 0)
 const hotbarButtons = [];
 for (let i = 0; i < 10; i++) {
@@ -103,6 +149,125 @@ for (let i = 0; i < 10; i++) {
   hotbarButtons.push(btn);
 }
 
+// Navegación por pestañas del menú principal
+function switchMenuTab(tabName) {
+  const tabs = [
+    ['mission', tabBtnMission, tabMission],
+    ['operative', tabBtnOperative, tabOperative],
+    ['settings', tabBtnSettings, tabSettings],
+  ];
+  for (const [key, btn, panel] of tabs) {
+    const active = key === tabName;
+    btn.classList.toggle('active', active);
+    panel.classList.toggle('hidden', !active);
+  }
+}
+
+tabBtnMission.addEventListener('click', () => { tabBtnMission.blur(); switchMenuTab('mission'); });
+tabBtnOperative.addEventListener('click', () => { tabBtnOperative.blur(); switchMenuTab('operative'); });
+tabBtnSettings.addEventListener('click', () => { tabBtnSettings.blur(); switchMenuTab('settings'); });
+quickEditProfileBtn.addEventListener('click', () => { quickEditProfileBtn.blur(); switchMenuTab('operative'); });
+
+function renderSkinPreview() {
+  const skin = OPERATIVE_SKINS[userProfile.skin] || OPERATIVE_SKINS.COMMANDO;
+  skinPreviewName.textContent = `${skin.badge} ${skin.name}`;
+  const nick = (inputNick.value.trim() || 'ALFA').toUpperCase();
+  summaryProfileText.textContent = `${skin.badge} ${nick} · ${skin.name}`;
+
+  const pctx = skinPreviewCanvas.getContext('2d');
+  pctx.imageSmoothingEnabled = false;
+  pctx.clearRect(0, 0, 76, 76);
+  pctx.save();
+  pctx.translate(38, 38);
+  pctx.scale(2.5, 2.5);
+  pctx.rotate(-0.35);
+
+  pctx.fillStyle = skin.trim;
+  pctx.fillRect(-7, -8, 14, 16);
+  pctx.fillStyle = skin.coat;
+  pctx.fillRect(-5, -7, 10, 14);
+
+  pctx.fillStyle = '#1e293b';
+  pctx.fillRect(4, 1, 13, 4);
+  pctx.fillStyle = '#94a3b8';
+  pctx.fillRect(14, 2, 4, 2);
+
+  pctx.fillStyle = skin.visor;
+  pctx.fillRect(-4, -4, 8, 8);
+  pctx.fillStyle = skin.helmet;
+  pctx.fillRect(-5, -5, 7, 9);
+
+  if (skin.id === 'MEDIC_SPEC') {
+    pctx.fillStyle = '#ef4444';
+    pctx.fillRect(-3, -1, 4, 2);
+    pctx.fillRect(-2, -2, 2, 4);
+  } else if (skin.id === 'NIGHT_OPS' || skin.id === 'CYBER') {
+    pctx.fillStyle = skin.visor;
+    pctx.fillRect(1, -3, 2, 2);
+    pctx.fillRect(1, 1, 2, 2);
+  }
+  pctx.restore();
+}
+
+const skinButtons = new Map();
+for (const sid of SKIN_ORDER) {
+  const sk = OPERATIVE_SKINS[sid];
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'skin-option';
+  btn.innerHTML = `<span class="skin-swatch" style="background:${sk.coat}"></span><span>${sk.badge} ${sk.name}</span>`;
+  btn.addEventListener('click', () => {
+    btn.blur();
+    userProfile.skin = sid;
+    saveProfile();
+    updateSkinButtonsUI();
+    renderSkinPreview();
+    if (net && net.isOnline) net.updateLocalProfile(userProfile.name, userProfile.skin);
+  });
+  skinGrid.appendChild(btn);
+  skinButtons.set(sid, btn);
+}
+
+function updateSkinButtonsUI() {
+  for (const [sid, btn] of skinButtons.entries()) {
+    btn.classList.toggle('active', sid === userProfile.skin);
+  }
+}
+
+inputNick.addEventListener('input', () => {
+  userProfile.name = inputNick.value.trim().slice(0, 12) || 'ALFA';
+  saveProfile();
+  renderSkinPreview();
+  if (net && net.isOnline) net.updateLocalProfile(userProfile.name, userProfile.skin);
+});
+
+function updateControlsLegend() {
+  if (userSettings.controlScheme === 'wasd_mouse') {
+    controlsBar.innerHTML = `
+      <span><kbd>WASD</kbd> Mover</span>
+      <span><kbd>Ratón</kbd> Mira 360°</span>
+      <span><kbd>Clic Izq</kbd>/<kbd>Q</kbd> Disparar / Usar</span>
+      <span><kbd>1-9</kbd>,<kbd>0</kbd> Armas y Objetos (10)</span>
+      <span><kbd>R</kbd> Recargar</span>
+      <span><kbd>E</kbd> Abrir / Armario</span>
+      <span><kbd>Espacio</kbd> Dash</span>
+      <span><kbd>Shift</kbd> Correr</span>
+    `;
+  } else {
+    controlsBar.innerHTML = `
+      <span><kbd>↑↓←→</kbd> Mover fluido</span>
+      <span><kbd>A</kbd>/<kbd>D</kbd> Girar mira en círculo</span>
+      <span><kbd>W</kbd>/<kbd>S</kbd> Radio mira (según arma)</span>
+      <span><kbd>Q</kbd> Disparar / Usar slot</span>
+      <span><kbd>1-9</kbd>,<kbd>0</kbd> Armas y Objetos (10)</span>
+      <span><kbd>R</kbd> Recargar</span>
+      <span><kbd>E</kbd> Abrir / Armario</span>
+      <span><kbd>Espacio</kbd> Dash</span>
+      <span><kbd>Shift</kbd> Correr</span>
+    `;
+  }
+}
+
 function setNetMessage(msg, isError = false) {
   netStatusMsg.textContent = msg;
   netStatusMsg.classList.toggle('error', isError);
@@ -118,9 +283,10 @@ function renderRosterUI(roster, localSlot) {
     if (member.isHost) tags.push('HOST');
     if (member.slot === localSlot) tags.push('TÚ');
     const tagStr = tags.length > 0 ? ` (${tags.join(' · ')})` : '';
+    const sk = OPERATIVE_SKINS[member.skin] || OPERATIVE_SKINS.COMMANDO;
     li.innerHTML = `
-      <span><span class="roster-dot" style="background:${member.color}"></span><strong>${member.name}</strong>${tagStr}</span>
-      <span style="color:#94a3b8">Operativo #${member.slot + 1}</span>
+      <span><span class="roster-dot" style="background:${sk.coat}"></span><strong>${member.name}</strong>${tagStr}</span>
+      <span style="color:#cbd5e1">${sk.badge} ${sk.name}</span>
     `;
     rosterList.appendChild(li);
   }
@@ -180,8 +346,7 @@ const uiCallbacks = {
     alertBadge.classList.remove('hidden-state', 'suspicious-state', 'alarm-state');
     if (eng.globalAlert === ALERT_STATE.ALARM) {
       alertBadge.classList.add('alarm-state');
-      const secLeft =
-        eng.alarmTimer > 0 ? ` (${(eng.alarmTimer / 60).toFixed(1)}s)` : '';
+      const secLeft = eng.alarmTimer > 0 ? ` (${(eng.alarmTimer / 60).toFixed(1)}s)` : '';
       alertBadge.textContent = `🔴 ¡ALARMA!${secLeft}`;
     } else if (eng.globalAlert === ALERT_STATE.SUSPICIOUS) {
       alertBadge.classList.add('suspicious-state');
@@ -204,7 +369,6 @@ const uiCallbacks = {
     armorBar.style.width = `${Math.max(0, (p.armor / p.maxArmor) * 100)}%`;
     stamBar.style.width = `${Math.max(0, (p.stamina / p.maxStamina) * 100)}%`;
 
-    // Tira de habilidades especiales activas
     const abKey = (p.abilities || []).join(',');
     if (abKey !== renderedAbilitiesKey) {
       renderedAbilitiesKey = abKey;
@@ -220,23 +384,19 @@ const uiCallbacks = {
       }
     }
 
-    // Resumen del slot activo en la barra superior
     const activeItem = eng.getActiveSlotItem(p);
     if (activeItem.kind === 'weapon') {
       const wpn = WEAPONS[activeItem.id] || WEAPONS.PISTOL_S;
       weaponName.textContent = `${wpn.icon} ${wpn.shortName}`;
       weaponAmmo.textContent =
-        p.reloadTimer > 0
-          ? 'RECARGANDO...'
-          : `${p.ammoInMag[wpn.id] ?? 0} / ${wpn.magSize} · [Q]`;
+        p.reloadTimer > 0 ? 'RECARGANDO...' : `${p.ammoInMag[wpn.id] ?? 0} / ${wpn.magSize}`;
     } else {
       const gad = GADGETS[activeItem.id] || GADGETS.C4;
       const cnt = p.gadgetCharges[gad.id] ?? 0;
       weaponName.textContent = `${gad.icon} ${gad.shortName}`;
-      weaponAmmo.textContent = `×${cnt} CARGAS · [Q]`;
+      weaponAmmo.textContent = `×${cnt} CARGAS`;
     }
 
-    // Actualizar las 10 ranuras del cinturón táctico (1..9, 0)
     const hotbar = p.hotbar || [];
     for (let i = 0; i < 10; i++) {
       const btn = hotbarButtons[i];
@@ -261,10 +421,8 @@ const uiCallbacks = {
         btn.classList.add('weapon-slot');
         labelEl.textContent = `${w.icon} ${w.shortName}`;
         countEl.textContent =
-          isActive && p.reloadTimer > 0
-            ? 'REC...'
-            : `${p.ammoInMag[w.id] ?? 0}/${w.magSize}`;
-        btn.title = `[${SLOT_KEY_LABELS[i]}] ${w.name} (Q para disparar, R para recargar)`;
+          isActive && p.reloadTimer > 0 ? 'REC...' : `${p.ammoInMag[w.id] ?? 0}/${w.magSize}`;
+        btn.title = `[${SLOT_KEY_LABELS[i]}] ${w.name}`;
       } else {
         const g = GADGETS[entry.id] || GADGETS.C4;
         const charges = p.gadgetCharges[g.id] ?? 0;
@@ -272,18 +430,52 @@ const uiCallbacks = {
         if (charges <= 0) btn.classList.add('depleted');
         labelEl.textContent = `${g.icon} ${g.shortName}`;
         countEl.textContent = `×${charges}`;
-        btn.title = `[${SLOT_KEY_LABELS[i]}] ${g.name} (${charges} disponibles · Q para usar)`;
+        btn.title = `[${SLOT_KEY_LABELS[i]}] ${g.name}`;
       }
     }
 
     if (eng.state === GAME_STATE.LEVEL_CLEAR && (!net || !net.isClient)) {
       const sLeft = Math.ceil(eng.levelClearTimer / 60);
-      nextLevelBtn.textContent = `▶ AVANZAR A INCURSIÓN ${eng.depth + 1} (${sLeft}s)`;
+      nextLevelBtn.textContent = `▶ AVANÇAR A INCURSIÓN ${eng.depth + 1} (${sLeft}s)`;
     }
   },
 };
 
 const engine = new InfiltrationEngine(uiCallbacks);
+
+// Sincronizar controles de configuración con el motor
+function syncSettingsToUIAndEngine() {
+  cfgControlScheme.value = userSettings.controlScheme;
+  cfgGore.value = userSettings.goreLevel;
+  cfgDifficulty.value = userSettings.difficulty;
+  cfgAimSpeed.value = String(userSettings.aimSpeed);
+  cfgBanter.value = userSettings.banterFrequency;
+  cfgVolume.value = String(userSettings.sfxVolume);
+  cfgWeather.checked = Boolean(userSettings.weatherEnabled);
+  cfgShake.checked = Boolean(userSettings.screenShake);
+  muteBtn.textContent = userSettings.sfxVolume <= 0 ? '🔇' : '🔊';
+  engine.applySettings(userSettings);
+  updateControlsLegend();
+}
+
+for (const el of [cfgControlScheme, cfgGore, cfgDifficulty, cfgAimSpeed, cfgBanter, cfgVolume, cfgWeather, cfgShake]) {
+  el.addEventListener('change', () => {
+    userSettings.controlScheme = cfgControlScheme.value;
+    userSettings.goreLevel = cfgGore.value;
+    userSettings.difficulty = cfgDifficulty.value;
+    userSettings.aimSpeed = Number(cfgAimSpeed.value) || 1;
+    userSettings.banterFrequency = cfgBanter.value;
+    userSettings.sfxVolume = Number(cfgVolume.value);
+    userSettings.weatherEnabled = cfgWeather.checked;
+    userSettings.screenShake = cfgShake.checked;
+    saveSettings();
+    syncSettingsToUIAndEngine();
+  });
+}
+
+updateSkinButtonsUI();
+renderSkinPreview();
+syncSettingsToUIAndEngine();
 
 for (let i = 0; i < hotbarButtons.length; i++) {
   hotbarButtons[i].addEventListener('click', () => {
@@ -313,6 +505,7 @@ net = new NetworkRoomManager({
     engine.localSlot = localSlot;
     engine.isClientMode = role === 'client';
 
+    switchMenuTab('mission');
     menuMainView.classList.add('hidden');
     lobbyView.classList.remove('hidden');
     lobbyCodeDisplay.textContent = roomCode;
@@ -359,7 +552,11 @@ const params = new URLSearchParams(window.location.search);
 const invitedRoom = params.get('room');
 if (invitedRoom) {
   inputRoomCode.value = invitedRoom.toUpperCase().slice(0, 8);
-  inputNick.value = 'BRAVO';
+  if (userProfile.name === 'ALFA') {
+    userProfile.name = 'BRAVO';
+    inputNick.value = 'BRAVO';
+    renderSkinPreview();
+  }
   setNetMessage(`Invitación detectada para la sala ${inputRoomCode.value}. ¡Pulsa "ENTRAR EN SALA"!`);
 }
 
@@ -373,25 +570,25 @@ startSoloBtn.addEventListener('click', () => {
   updateRoomHudPill();
   const nick = inputNick.value.trim() || 'ALFA';
   const seed = Math.floor(Math.random() * 1e9) >>> 0;
-  engine.startRun([{ slot: 0, name: nick, color: '#4ade80' }], seed, true);
+  engine.startRun([{ slot: 0, name: nick, color: '#4ade80', skin: userProfile.skin }], seed, true);
 });
 
 createRoomBtn.addEventListener('click', () => {
   createRoomBtn.blur();
   sfx.ensure();
-  net.createRoom(inputNick.value);
+  net.createRoom(inputNick.value, userProfile.skin);
 });
 
 joinRoomBtn.addEventListener('click', () => {
   joinRoomBtn.blur();
   sfx.ensure();
-  net.joinRoom(inputRoomCode.value, inputNick.value);
+  net.joinRoom(inputRoomCode.value, inputNick.value, userProfile.skin);
 });
 
 inputRoomCode.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
     sfx.ensure();
-    net.joinRoom(inputRoomCode.value, inputNick.value);
+    net.joinRoom(inputRoomCode.value, inputNick.value, userProfile.skin);
   }
 });
 
@@ -452,7 +649,7 @@ replayLoseBtn.addEventListener('click', () => {
     net.broadcastFromHost({ t: 'start_mission', roster: net.roster, seed });
   } else {
     const nick = inputNick.value.trim() || 'ALFA';
-    engine.startRun([{ slot: 0, name: nick, color: '#4ade80' }], seed, true);
+    engine.startRun([{ slot: 0, name: nick, color: '#4ade80', skin: userProfile.skin }], seed, true);
   }
 });
 
@@ -464,17 +661,12 @@ function toggleSound() {
 muteBtn.addEventListener('click', toggleSound);
 
 const PREVENT_KEYS = new Set([
-  'ArrowUp',
-  'ArrowDown',
-  'ArrowLeft',
-  'ArrowRight',
-  'Space',
-  'Tab',
+  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab',
 ]);
 
 window.addEventListener('keydown', (e) => {
   const tag = e.target?.tagName;
-  if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
   if (PREVENT_KEYS.has(e.code)) e.preventDefault();
   if (e.code === 'KeyN') {

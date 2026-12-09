@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OPERACIÓN ÁGUILA DE HIERRO — Infiltración Táctica Co-op</title>
-  <link rel="stylesheet" href="style.css?v=6" />
+  <link rel="stylesheet" href="style.css?v=8" />
   <script src="./vendor/peerjs.min.js"></script>
 </head>
 <body>
@@ -41,9 +41,9 @@
       </div>
 
       <div class="hud-group loadout-group">
-        <div class="weapon-panel" title="Pulsa Q para disparar o usar el slot activo (1-9, 0 para cambiar)">
+        <div class="weapon-panel" title="Slot activo (1-9, 0 para cambiar)">
           <div id="weaponName" class="weapon-title">🔫 PISTOLA-S</div>
-          <div id="weaponAmmo" class="weapon-ammo">12 / 12 · [Q] USAR</div>
+          <div id="weaponAmmo" class="weapon-ammo">12 / 12</div>
         </div>
         <button id="muteBtn" class="icon-btn" type="button" title="Silenciar / Activar sonido (N)">🔊</button>
       </div>
@@ -53,59 +53,175 @@
     <div class="stage-frame">
       <canvas id="gameCanvas" width="640" height="400" aria-label="Operación Águila de Hierro"></canvas>
 
-      <!-- Menú Principal + Multijugador Online P2P -->
-      <section id="briefingModal" class="modal-card">
-        <div class="kicker">MIRA 360° WASD · DIÁLOGOS CÓMICOS · 21 CLASES ENEMIGAS · 1–4 CO-OP</div>
-        <h1 class="title-main">OPERACIÓN <span>ÁGUILA DE HIERRO</span></h1>
-        <p class="desc">
-          Infíltrate en castillos laberínticos en <strong>7 biomas</strong> con <strong>diálogos cómicos en vivo</strong>.
-          Muévete fluido con <strong>Flechas (↑↓←→)</strong>, gira la mira en círculo con <strong>A/D</strong>
-          (y ajusta su radio con <strong>W/S</strong> en armas de largo alcance o granadas),
-          dispara o usa cualquiera de tus <strong>10 ranuras con Q</strong> y destruye el Águila.
-        </p>
-
-        <!-- Vista inicial de selección de modo -->
-        <div id="menuMainView">
-          <div class="mp-box">
-            <div class="mp-row">
-              <label for="inputNick" class="mp-label">Indicativo:</label>
-              <input id="inputNick" class="mp-input nick-input" type="text" maxlength="12" placeholder="Ej: ALFA" value="ALFA" />
-              <button id="createRoomBtn" class="mp-btn host-btn" type="button">🌐 CREAR SALA ONLINE</button>
-            </div>
-
-            <div class="mp-divider"><span>o únete a la sala de un amigo</span></div>
-
-            <div class="mp-row">
-              <input id="inputRoomCode" class="mp-input code-input" type="text" maxlength="8" placeholder="CÓDIGO SALA" />
-              <button id="joinRoomBtn" class="mp-btn join-btn" type="button">🔑 ENTRAR EN SALA</button>
-            </div>
-
-            <div id="netStatusMsg" class="net-status"></div>
-          </div>
-
-          <button id="startSoloBtn" class="cta-btn secondary-cta" type="button">▶ INICIAR INCURSIÓN EN SOLITARIO</button>
+      <!-- Menú Principal estilo Wolfenstein con Pestañas -->
+      <section id="briefingModal" class="modal-card wolf-card">
+        <!-- Emblema metálico tipo Wolfenstein -->
+        <div class="wolf-banner">
+          <div class="wolf-rivets"><span></span><span></span></div>
+          <svg class="wolf-eagle-svg" viewBox="0 0 120 52" aria-hidden="true">
+            <defs>
+              <linearGradient id="steelGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#e2e8f0" />
+                <stop offset="50%" stop-color="#94a3b8" />
+                <stop offset="100%" stop-color="#334155" />
+              </linearGradient>
+              <linearGradient id="goldGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#fef08a" />
+                <stop offset="55%" stop-color="#eab308" />
+                <stop offset="100%" stop-color="#92400e" />
+              </linearGradient>
+            </defs>
+            <!-- Alas blindadas -->
+            <polygon points="8,12 52,18 52,27 16,23" fill="url(#steelGrad)" stroke="#0f172a" stroke-width="1.5" />
+            <polygon points="112,12 68,18 68,27 104,23" fill="url(#steelGrad)" stroke="#0f172a" stroke-width="1.5" />
+            <polygon points="18,26 52,29 52,35 28,33" fill="#64748b" stroke="#0f172a" stroke-width="1.2" />
+            <polygon points="102,26 68,29 68,35 92,33" fill="#64748b" stroke="#0f172a" stroke-width="1.2" />
+            <!-- Escudo central -->
+            <polygon points="48,10 72,10 70,38 60,48 50,38" fill="#7f1d1d" stroke="url(#goldGrad)" stroke-width="2" />
+            <!-- Núcleo del Águila -->
+            <polygon points="60,4 66,14 60,21 54,14" fill="url(#goldGrad)" />
+            <circle cx="60" cy="27" r="6" fill="#ef4444" stroke="#fef08a" stroke-width="1.5" />
+          </svg>
+          <div class="wolf-kicker">CASTLE INFILTRATION · 7 BIOMES · INFINITE CO-OP</div>
+          <h1 class="wolf-title">OPERACIÓN <span>ÁGUILA DE HIERRO</span></h1>
+          <div class="wolf-rivets"><span></span><span></span></div>
         </div>
 
-        <!-- Sala de espera (Lobby Online activo) -->
-        <div id="lobbyView" class="lobby-box hidden">
-          <div class="lobby-header">
-            <div>
-              <div class="lobby-label">CÓDIGO DE LA SALA</div>
-              <div id="lobbyCodeDisplay" class="lobby-code">-----</div>
+        <!-- Barra de pestañas del menú -->
+        <div class="menu-tabs" role="tablist">
+          <button id="tabBtnMission" class="menu-tab active" type="button" role="tab">⚔️ MISIÓN</button>
+          <button id="tabBtnOperative" class="menu-tab" type="button" role="tab">🎖️ OPERATIVO / SKIN</button>
+          <button id="tabBtnSettings" class="menu-tab" type="button" role="tab">⚙️ CONFIGURACIÓN</button>
+        </div>
+
+        <!-- PESTAÑA 1: MISIÓN Y MULTIJUGADOR -->
+        <div id="tabMission" class="tab-panel">
+          <div id="menuMainView">
+            <div class="profile-summary">
+              <span>Operativo: <strong id="summaryProfileText">🟢 ALFA · Boina Verde</strong></span>
+              <button id="quickEditProfileBtn" class="tiny-link-btn" type="button">Cambiar Skin / Nombre →</button>
             </div>
-            <div class="lobby-share-btns">
-              <button id="copyCodeBtn" class="small-btn" type="button">📋 Copiar Código</button>
-              <button id="copyLinkBtn" class="small-btn" type="button">🔗 Copiar Enlace</button>
+
+            <button id="startSoloBtn" class="cta-btn wolf-cta" type="button">▶ INICIAR INCURSIÓN EN SOLITARIO</button>
+
+            <div class="mp-box">
+              <div class="mp-row">
+                <button id="createRoomBtn" class="mp-btn host-btn" type="button">🌐 CREAR SALA ONLINE (1–4 CO-OP)</button>
+              </div>
+              <div class="mp-divider"><span>o únete a la sala de un amigo</span></div>
+              <div class="mp-row">
+                <input id="inputRoomCode" class="mp-input code-input" type="text" maxlength="8" placeholder="CÓDIGO SALA" />
+                <button id="joinRoomBtn" class="mp-btn join-btn" type="button">🔑 ENTRAR EN SALA</button>
+              </div>
+              <div id="netStatusMsg" class="net-status"></div>
             </div>
           </div>
 
-          <div class="roster-title">ESCUADRA CONECTADA (<span id="rosterCount">1</span>/4)</div>
-          <ul id="rosterList" class="roster-list"></ul>
+          <!-- Sala de espera (Lobby Online activo) -->
+          <div id="lobbyView" class="lobby-box hidden">
+            <div class="lobby-header">
+              <div>
+                <div class="lobby-label">CÓDIGO DE LA SALA</div>
+                <div id="lobbyCodeDisplay" class="lobby-code">-----</div>
+              </div>
+              <div class="lobby-share-btns">
+                <button id="copyCodeBtn" class="small-btn" type="button">📋 Copiar Código</button>
+                <button id="copyLinkBtn" class="small-btn" type="button">🔗 Copiar Enlace</button>
+              </div>
+            </div>
 
-          <div class="lobby-actions">
-            <button id="leaveLobbyBtn" class="small-btn leave-btn" type="button">✕ Salir de la sala</button>
-            <button id="hostStartBtn" class="cta-btn" type="button">▶ INICIAR INCURSIÓN CO-OP</button>
-            <div id="clientWaitMsg" class="wait-msg hidden">⏳ Esperando a que el anfitrión inicie la misión...</div>
+            <div class="roster-title">ESCUADRA CONECTADA (<span id="rosterCount">1</span>/4)</div>
+            <ul id="rosterList" class="roster-list"></ul>
+
+            <div class="lobby-actions">
+              <button id="leaveLobbyBtn" class="small-btn leave-btn" type="button">✕ Salir</button>
+              <button id="hostStartBtn" class="cta-btn wolf-cta" type="button">▶ INICIAR MISIÓN CO-OP</button>
+              <div id="clientWaitMsg" class="wait-msg hidden">⏳ Esperando al anfitrión...</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- PESTAÑA 2: PERSONALIZACIÓN DE OPERATIVO Y SKIN -->
+        <div id="tabOperative" class="tab-panel hidden">
+          <div class="op-custom-layout">
+            <div class="op-preview-card">
+              <canvas id="skinPreviewCanvas" width="76" height="76"></canvas>
+              <div id="skinPreviewName" class="skin-preview-title">Boina Verde</div>
+              <div class="op-name-row">
+                <label for="inputNick" class="mp-label">Indicativo:</label>
+                <input id="inputNick" class="mp-input nick-input" type="text" maxlength="12" placeholder="ALFA" value="ALFA" />
+              </div>
+            </div>
+            <div id="skinGrid" class="skin-grid" aria-label="Selector de skin"></div>
+          </div>
+        </div>
+
+        <!-- PESTAÑA 3: CONFIGURACIÓN AVANZADA DE JUEGO, CONTROLES Y GORE -->
+        <div id="tabSettings" class="tab-panel hidden">
+          <div class="settings-grid">
+            <label class="setting-row">
+              <span>🎮 Modo de Control</span>
+              <select id="cfgControlScheme" class="cfg-select">
+                <option value="wasd_mouse">WASD Mover + Ratón Apuntar/Disparar</option>
+                <option value="arrows_wasd_circle">Flechas Mover + A/D Círculo + Q Disparar</option>
+              </select>
+            </label>
+
+            <label class="setting-row">
+              <span>🩸 Violencia y Sangre</span>
+              <select id="cfgGore" class="cfg-select">
+                <option value="off">Suave (Sin sangre)</option>
+                <option value="normal">Normal</option>
+                <option value="carnage">🩸 ¡CARNICERÍA! (Sangriento)</option>
+              </select>
+            </label>
+
+            <label class="setting-row">
+              <span>💀 Dificultad Enemiga</span>
+              <select id="cfgDifficulty" class="cfg-select">
+                <option value="recruit">Recluta (0.75×)</option>
+                <option value="soldier">Soldado (1.0×)</option>
+                <option value="veteran">Veterano (1.32×)</option>
+                <option value="nightmare">🔥 Pesadilla Wolfenstein (1.68×)</option>
+              </select>
+            </label>
+
+            <label class="setting-row">
+              <span>🎯 Velocidad Mira Teclado</span>
+              <select id="cfgAimSpeed" class="cfg-select">
+                <option value="0.7">Precisa (0.7×)</option>
+                <option value="1">Estándar (1.0×)</option>
+                <option value="1.45">Rápida (1.45×)</option>
+              </select>
+            </label>
+
+            <label class="setting-row">
+              <span>💬 Diálogos Cómicos</span>
+              <select id="cfgBanter" class="cfg-select">
+                <option value="off">Silencioso</option>
+                <option value="normal">Normal</option>
+                <option value="chatty">¡Charlatanes!</option>
+              </select>
+            </label>
+
+            <label class="setting-row">
+              <span>🔊 Volumen Efectos</span>
+              <select id="cfgVolume" class="cfg-select">
+                <option value="0">Silencio (0%)</option>
+                <option value="0.5">Medio (50%)</option>
+                <option value="1">Alto (100%)</option>
+              </select>
+            </label>
+
+            <label class="setting-check">
+              <input id="cfgWeather" type="checkbox" checked />
+              <span>❄️ Clima y Partículas del Bioma</span>
+            </label>
+
+            <label class="setting-check">
+              <input id="cfgShake" type="checkbox" checked />
+              <span>💥 Vibración de Cámara (Screen Shake)</span>
+            </label>
           </div>
         </div>
       </section>
@@ -138,20 +254,10 @@
     <!-- Cinturón táctico de 10 ranuras (teclas 1..9 y 0) para armas y objetos -->
     <nav id="hotbarStrip" class="hotbar-strip" aria-label="Inventario táctico de 10 ranuras (teclas 1 a 0)"></nav>
 
-    <!-- Barra inferior de controles 100% teclado -->
-    <footer class="controls-bar">
-      <span><kbd>↑↓←→</kbd> Mover fluido</span>
-      <span><kbd>A</kbd>/<kbd>D</kbd> Girar mira en círculo</span>
-      <span><kbd>W</kbd>/<kbd>S</kbd> Radio mira (según arma)</span>
-      <span><kbd>Q</kbd> Disparar / Usar slot</span>
-      <span><kbd>1-9</kbd>,<kbd>0</kbd> Armas y Objetos (10)</span>
-      <span><kbd>R</kbd> Recargar</span>
-      <span><kbd>E</kbd> Abrir / Armario</span>
-      <span><kbd>Espacio</kbd>/<kbd>C</kbd> Dash</span>
-      <span><kbd>Shift</kbd> Correr</span>
-    </footer>
+    <!-- Barra inferior dinámica de controles -->
+    <footer id="controlsBar" class="controls-bar"></footer>
   </main>
 
-  <script type="module" src="src/main.js?v=7"></script>
+  <script type="module" src="src/main.js?v=8"></script>
 </body>
 </html>
