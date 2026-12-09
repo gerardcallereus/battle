@@ -7,7 +7,7 @@ import {
   LOOT_TYPES,
   PROP_TYPES,
   TILE_SIZE,
-} from './config.js';
+} from './config.js?v=8';
 import { computeBestOpenDirection, isWalkSegmentClear } from './los.js';
 
 // Generador procedural de Castillos Laberínticos con IA de posicionamiento inteligente y pocos armarios

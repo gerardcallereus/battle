@@ -1,4 +1,4 @@
-import { sfx } from './audio.js';
+import { sfx } from './audio.js?v=8';
 import {
   ABILITIES,
   ABILITY_KEYS,
@@ -20,7 +20,7 @@ import {
   VIEW_W,
   WEAPON_ORDER,
   WEAPONS,
-} from './config.js';
+} from './config.js?v=8';
 import {
   pickConversationPair,
   pickEnemyIdleLine,
@@ -113,7 +113,7 @@ export class InfiltrationEngine {
 
   applySettings(newSettings) {
     this.settings = { ...DEFAULT_SETTINGS, ...(newSettings || {}) };
-    sfx.setVolume(this.settings.sfxVolume ?? 1.0);
+    sfx.setVolume?.(this.settings.sfxVolume ?? 1.0);
   }
 
   get player() {
