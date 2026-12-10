@@ -1,4 +1,4 @@
-import { sfx } from './infiltration/audio.js?v=22';
+import { sfx } from './infiltration/audio.js?v=23';
 import {
   ABILITIES,
   ALERT_STATE,
@@ -15,10 +15,10 @@ import {
   VIEW_W,
   WEAPON_UPGRADES,
   WEAPONS,
-} from './infiltration/config.js?v=22';
-import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js?v=22';
-import { NetworkRoomManager } from './infiltration/network.js?v=22';
-import { InfiltrationRenderer } from './infiltration/renderer.js?v=22';
+} from './infiltration/config.js?v=23';
+import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js?v=23';
+import { NetworkRoomManager } from './infiltration/network.js?v=23';
+import { InfiltrationRenderer } from './infiltration/renderer.js?v=23';
 
 const STORAGE_SETTINGS_KEY = 'ironEagleSettings_v1';
 const STORAGE_PROFILE_KEY = 'ironEagleProfile_v1';
@@ -307,7 +307,8 @@ function setNetMessage(msg, isError = false) {
 function renderRosterUI(roster, localSlot) {
   rosterCount.textContent = String(roster.length);
   rosterList.innerHTML = '';
-  const isVersus = lobbyGameMode && (lobbyGameMode.value === 'RACE_1V1' || lobbyGameMode.value === 'RACE_2V2');
+  const isTeamVersus = lobbyGameMode && lobbyGameMode.value === 'RACE_2V2';
+  const isFfa = lobbyGameMode && lobbyGameMode.value === 'RACE_FFA';
   for (const member of roster) {
     const li = document.createElement('li');
     li.className = 'roster-item';
@@ -316,11 +317,14 @@ function renderRosterUI(roster, localSlot) {
     if (member.slot === localSlot) tags.push('TÚ');
     const tagStr = tags.length > 0 ? ` (${tags.join(' · ')})` : '';
     const team = member.team || (member.slot % 2 === 0 ? 'A' : 'B');
-    const teamBadge = isVersus
-      ? (member.slot === localSlot
-          ? `<button type="button" class="team-toggle-btn" data-next-team="${team === 'A' ? 'B' : 'A'}" title="Cambiar de equipo">${team === 'A' ? '🔵 EQ.A ⇄' : '🔴 EQ.B ⇄'}</button>`
-          : `<span style="margin-left:6px;padding:1px 6px;border-radius:4px;font-size:11px;font-weight:700;background:${team === 'A' ? 'rgba(59,130,246,0.22)' : 'rgba(239,68,68,0.22)'};color:${team === 'A' ? '#93c5fd' : '#fca5a5'}">${team === 'A' ? '🔵 EQ.A' : '🔴 EQ.B'}</span>`)
-      : '';
+    const canEditTeam = member.slot === localSlot || (net && net.isHost);
+    const teamBadge = isFfa
+      ? `<span style="margin-left:6px;padding:1px 6px;border-radius:4px;font-size:11px;font-weight:700;background:rgba(250,204,21,0.2);color:#fde047">⚔️ FFA</span>`
+      : isTeamVersus
+        ? (canEditTeam
+            ? `<button type="button" class="team-toggle-btn" data-slot="${member.slot}" data-next-team="${team === 'A' ? 'B' : 'A'}" title="Cambiar de equipo">${team === 'A' ? '🔵 EQ.A ⇄' : '🔴 EQ.B ⇄'}</button>`
+            : `<span style="margin-left:6px;padding:1px 6px;border-radius:4px;font-size:11px;font-weight:700;background:${team === 'A' ? 'rgba(59,130,246,0.22)' : 'rgba(239,68,68,0.22)'};color:${team === 'A' ? '#93c5fd' : '#fca5a5'}">${team === 'A' ? '🔵 EQ.A' : '🔴 EQ.B'}</span>`)
+        : '';
     const sk = OPERATIVE_SKINS[member.skin] || OPERATIVE_SKINS.COMMANDO;
     li.innerHTML = `
       <span><span class="roster-dot" style="background:${sk.coat}"></span><strong>${member.name}</strong>${tagStr}${teamBadge}</span>
@@ -328,7 +332,14 @@ function renderRosterUI(roster, localSlot) {
     `;
     const tBtn = li.querySelector('.team-toggle-btn');
     if (tBtn) {
-      tBtn.addEventListener('click', () => net.setLocalTeam(tBtn.dataset.nextTeam));
+      tBtn.addEventListener('click', () => {
+        const targetSlot = Number(tBtn.dataset.slot);
+        if (net && net.isHost && targetSlot !== localSlot) {
+          net.setMemberTeam(targetSlot, tBtn.dataset.nextTeam);
+        } else {
+          net.setLocalTeam(tBtn.dataset.nextTeam);
+        }
+      });
     }
     rosterList.appendChild(li);
   }
@@ -357,6 +368,7 @@ const uiCallbacks = {
     defeatModal.classList.toggle('hidden', eng.state !== GAME_STATE.DEFEAT);
 
     if (eng.state === GAME_STATE.RACE_SHOP) {
+      document.getElementById('clearLobbyBtn')?.classList.add('hidden');
       const secsLeft = Math.max(0, Math.ceil((eng.raceShopTimer || 0) / 60));
       const pts = eng.racePoints?.[eng.localSlot] || 0;
       clearTitle.innerHTML = `🛒 TIENDA TÁCTICA <span>Bo3</span>`;
@@ -385,9 +397,11 @@ const uiCallbacks = {
         const teamBPlayers = eng.players.filter((pl) => (pl.team || (pl.slot % 2 === 0 ? 'A' : 'B')) === 'B');
         const winnersList = (winTeam === 'A' ? teamAPlayers : teamBPlayers).map((pl) => pl.name).join(' & ') || w.name;
         clearTitle.innerHTML =
-          eng.raceTeamMode === '2v2'
-            ? `🏆 ¡${winTeamLabel} GANA!`
-            : `🏆 ¡<span>${w.name}</span> GANA EL DUELO!`;
+          eng.raceTeamMode === 'ffa'
+            ? `⚔️ ¡<span>${w.name}</span> GANA EL TODOS CONTRA TODOS!`
+            : eng.raceTeamMode === '2v2'
+              ? `🏆 ¡${winTeamLabel} GANA!`
+              : `🏆 ¡<span>${w.name}</span> GANA EL DUELO!`;
         clearNextBiome.textContent = `Ganadores: ${winnersList} · Arena: ${eng.level.arenaType || '54×54'} · Tiempo: ${secs}s · Horda #${eng.hordeWave}`;
         const sortedOps = [...eng.players].sort((a, b) => {
           const sa = a.stats || {};
@@ -425,6 +439,7 @@ const uiCallbacks = {
         `;
         nextLevelBtn.textContent = '↻ NUEVA ARENA ALEATORIA';
         nextLevelBtn.classList.toggle('hidden', Boolean(net && net.isClient));
+        document.getElementById('clearLobbyBtn')?.classList.toggle('hidden', Boolean(net && net.isClient));
       } else if (eng.depth >= MAX_CAMPAIGN_LEVEL) {
         clearTitle.innerHTML = `👑 ¡VICTORIA SUPREMA <span>20/${MAX_CAMPAIGN_LEVEL}</span>!`;
         clearNextBiome.textContent = `¡Has conquistado las ${MAX_CAMPAIGN_LEVEL} fortalezas y derrotado al Mariscal Wolfen-Adler!`;
@@ -490,10 +505,16 @@ const uiCallbacks = {
 
     alertBadge.classList.remove('hidden-state', 'suspicious-state', 'alarm-state');
     if (eng.gameMode === GAME_MODE.EAGLE_RACE) {
-      const teamANames = eng.players.filter((pl) => (pl.team || (pl.slot % 2 === 0 ? 'A' : 'B')) === 'A').map((pl) => pl.name).join('+') || '—';
-      const teamBNames = eng.players.filter((pl) => (pl.team || (pl.slot % 2 === 0 ? 'A' : 'B')) === 'B').map((pl) => pl.name).join('+') || '—';
-      alertBadge.classList.add('suspicious-state');
-      alertBadge.textContent = `🔵 A [${teamANames}] ${eng.raceDamage?.A ?? 0}  ⚔️  🔴 B [${teamBNames}] ${eng.raceDamage?.B ?? 0}`;
+      if (eng.raceTeamMode === 'ffa') {
+        const top = [...eng.players].sort((a, b) => (b.stats?.coreDamage || 0) - (a.stats?.coreDamage || 0))[0];
+        alertBadge.classList.add('suspicious-state');
+        alertBadge.textContent = `⚔️ FFA (${eng.players.length}P) · Líder: ${top?.name || '—'} (${top?.stats?.coreDamage || 0})`;
+      } else {
+        const teamANames = eng.players.filter((pl) => (pl.team || (pl.slot % 2 === 0 ? 'A' : 'B')) === 'A').map((pl) => pl.name).join('+') || '—';
+        const teamBNames = eng.players.filter((pl) => (pl.team || (pl.slot % 2 === 0 ? 'A' : 'B')) === 'B').map((pl) => pl.name).join('+') || '—';
+        alertBadge.classList.add('suspicious-state');
+        alertBadge.textContent = `🔵 A [${teamANames}] ${eng.raceDamage?.A ?? 0}  ⚔️  🔴 B [${teamBNames}] ${eng.raceDamage?.B ?? 0}`;
+      }
     } else if (eng.globalAlert === ALERT_STATE.ALARM) {
       alertBadge.classList.add('alarm-state');
       const secLeft = eng.alarmTimer > 0 ? ` (${(eng.alarmTimer / 60).toFixed(1)}s)` : '';
@@ -725,6 +746,7 @@ if (invitedRoom) {
 function parseSelectedMode(val) {
   if (val === 'RACE_1V1') return { mode: GAME_MODE.EAGLE_RACE, teamMode: '1v1' };
   if (val === 'RACE_2V2') return { mode: GAME_MODE.EAGLE_RACE, teamMode: '2v2' };
+  if (val === 'RACE_FFA') return { mode: GAME_MODE.EAGLE_RACE, teamMode: 'ffa' };
   return { mode: GAME_MODE.CAMPAIGN, teamMode: '1v1' };
 }
 
@@ -851,6 +873,23 @@ pauseMenuBtn?.addEventListener('click', () => {
   lobbyView.classList.add('hidden');
   menuMainView.classList.remove('hidden');
   switchMenuTab('mission');
+  uiCallbacks.onStateChange(engine);
+});
+
+document.getElementById('clearLobbyBtn')?.addEventListener('click', () => {
+  if (net && net.isClient) return;
+  engine.state = GAME_STATE.BRIEFING;
+  levelClearModal.classList.add('hidden');
+  briefingModal.classList.remove('hidden');
+  switchMenuTab('mission');
+  if (net && net.isOnline) {
+    menuMainView.classList.add('hidden');
+    lobbyView.classList.remove('hidden');
+    renderRosterUI(net.roster, net.localSlot);
+  } else {
+    lobbyView.classList.add('hidden');
+    menuMainView.classList.remove('hidden');
+  }
   uiCallbacks.onStateChange(engine);
 });
 

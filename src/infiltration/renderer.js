@@ -13,7 +13,7 @@ import {
   VIEW_H,
   VIEW_W,
   WEAPONS,
-} from './config.js?v=22';
+} from './config.js?v=23';
 import { GAME_STATE } from './engine.js';
 
 export class InfiltrationRenderer {
@@ -579,10 +579,12 @@ export class InfiltrationRenderer {
 
     const multiSquad = engine.players.length > 1;
     const isRace = Boolean(level.isRaceArena);
+    const isFfa = isRace && engine.raceTeamMode === 'ffa';
     for (const op of engine.players) {
       if (op.hiddenInPropId) continue;
       // Niebla de guerra en Versus: ocultar rivales fuera de rango visual salvo si acaban de disparar
-      if (isRace && localPlayer && op !== localPlayer && op.team !== localPlayer.team) {
+      const isRival = isFfa ? (localPlayer && op !== localPlayer) : (localPlayer && op !== localPlayer && op.team !== localPlayer.team);
+      if (isRace && isRival) {
         const distToLocal = Math.hypot(op.x - localPlayer.x, op.y - localPlayer.y);
         if (distToLocal > 235 && !(op.lastShotRevealTimer > 0)) continue;
       }
@@ -593,7 +595,8 @@ export class InfiltrationRenderer {
         multiSquad || isRace,
         op === engine.nearbyDownedAlly,
         engine.frame,
-        isRace
+        isRace,
+        isFfa
       );
     }
 
@@ -1440,7 +1443,7 @@ export class InfiltrationRenderer {
     }
   }
 
-  _drawOperative(ctx, p, isLocal, showTags, showRevivePrompt, frame, isRace = false) {
+  _drawOperative(ctx, p, isLocal, showTags, showRevivePrompt, frame, isRace = false, isFfa = false) {
     const x = Math.round(p.x);
     const y = Math.round(p.y);
 
@@ -1539,9 +1542,9 @@ export class InfiltrationRenderer {
     ctx.restore();
 
     if (showTags) {
-      const teamLabel = isRace ? `[${p.team || 'A'}] ` : '';
+      const teamLabel = isFfa ? '[FFA] ' : isRace ? `[${p.team || 'A'}] ` : '';
       const label = `${teamLabel}${p.name}`;
-      const tagColor = isRace ? (p.team === 'B' ? '#f87171' : '#60a5fa') : p.color;
+      const tagColor = isFfa ? (p.color || '#facc15') : isRace ? (p.team === 'B' ? '#f87171' : '#60a5fa') : p.color;
       ctx.font = 'bold 8px monospace';
       ctx.textAlign = 'center';
       const tw = Math.max(48, label.length * 5.2 + 10);
@@ -2220,8 +2223,10 @@ export class InfiltrationRenderer {
     }
 
     const isRace = Boolean(engine.level.isRaceArena);
+    const isFfa = isRace && engine.raceTeamMode === 'ffa';
     for (const op of engine.players) {
-      if (isRace && pRef && op !== pRef && op.team !== pRef.team) {
+      const isRival = isFfa ? (pRef && op !== pRef) : (pRef && op !== pRef && op.team !== pRef.team);
+      if (isRace && isRival) {
         if (Math.hypot(op.x - pRef.x, op.y - pRef.y) > 235 && !(op.lastShotRevealTimer > 0)) continue;
       }
       ctx.fillStyle = op.downed ? '#ef4444' : op.color || '#4ade80';

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OPERACIÓN ÁGUILA DE HIERRO — Infiltración Táctica Co-op</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23111827'/%3E%3Cpath d='M16 4l4 8 8 2-6 6 2 8-8-4-8 4 2-8-6-6 8-2z' fill='%23f59e0b'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="style.css?v=22" />
+  <link rel="stylesheet" href="style.css?v=23" />
   <script src="./vendor/peerjs.min.js"></script>
 </head>
 <body>
@@ -108,7 +108,8 @@
               <select id="cfgGameMode" class="cfg-select mode-select">
                 <option value="CAMPAIGN">🏰 Campaña (20 Niveles Tácticos)</option>
                 <option value="RACE_1V1">🦅 Carrera al Águila 1v1 (Bo3 + Hordas)</option>
-                <option value="RACE_2V2">🦅 Carrera al Águila 2v2 (Bo3 + Hordas)</option>
+                <option value="RACE_2V2">🦅 Equipos 2v2 / hasta 4v4 (Bo3 + Hordas)</option>
+                <option value="RACE_FFA">⚔️ Todos contra Todos (FFA hasta 8 Jugadores)</option>
               </select>
             </div>
 
@@ -121,7 +122,7 @@
 
             <div class="mp-box">
               <div class="mp-row">
-                <button id="createRoomBtn" class="mp-btn host-btn" type="button">🌐 CREAR SALA ONLINE (1–4 CO-OP)</button>
+                <button id="createRoomBtn" class="mp-btn host-btn" type="button">🌐 CREAR SALA ONLINE (1–8 JUGADORES)</button>
               </div>
               <div class="mp-divider"><span>o únete a la sala de un amigo</span></div>
               <div class="mp-row">
@@ -145,15 +146,16 @@
               </div>
             </div>
 
-            <div class="roster-title">ESCUADRA CONECTADA (<span id="rosterCount">1</span>/4)</div>
+            <div class="roster-title">ESCUADRA CONECTADA (<span id="rosterCount">1</span>/8)</div>
             <ul id="rosterList" class="roster-list"></ul>
 
             <div class="mode-selector-row" id="lobbyModeRow">
               <label for="lobbyGameMode" class="mp-label">Modo de Sala:</label>
               <select id="lobbyGameMode" class="cfg-select mode-select">
-                <option value="CAMPAIGN">🏰 Campaña Infinita Co-op</option>
-                <option value="RACE_1V1">🦅 Carrera al Águila 1v1 (Hordas)</option>
-                <option value="RACE_2V2">🦅 Carrera al Águila 2v2 (4 Esquinas + Hordas)</option>
+                <option value="CAMPAIGN">🏰 Campaña Táctica Co-op (1–8 Jugadores)</option>
+                <option value="RACE_1V1">🦅 Carrera al Águila 1v1 (Bo3 + Hordas)</option>
+                <option value="RACE_2V2">🦅 Equipos hasta 4v4 (Elige Equipo A/B)</option>
+                <option value="RACE_FFA">⚔️ Todos contra Todos (FFA hasta 8 Jugadores)</option>
               </select>
             </div>
 
@@ -294,6 +296,7 @@
         <p id="clearNextBiome" class="desc">Preparando siguiente incursión...</p>
         <div id="clearStats" class="stats-box"></div>
         <button id="nextLevelBtn" class="cta-btn" type="button">▶ SIGUIENTE FORTALEZA</button>
+        <button id="clearLobbyBtn" class="small-btn hidden" type="button" style="margin-top:8px;padding:10px;width:100%">👥 ELEGIR EQUIPOS / VOLVER AL LOBBY</button>
       </section>
 
       <!-- Derrota -->
@@ -323,6 +326,6 @@
     <footer id="controlsBar" class="controls-bar"></footer>
   </main>
 
-  <script type="module" src="src/main.js?v=22"></script>
+  <script type="module" src="src/main.js?v=23"></script>
 </body>
 </html>

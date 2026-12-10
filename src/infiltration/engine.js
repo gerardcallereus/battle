@@ -1,4 +1,4 @@
-import { sfx } from './audio.js?v=22';
+import { sfx } from './audio.js?v=23';
 import {
   ABILITIES,
   ABILITY_KEYS,
@@ -26,7 +26,7 @@ import {
   WEAPON_ORDER,
   WEAPON_UPGRADES,
   WEAPONS,
-} from './config.js?v=22';
+} from './config.js?v=23';
 import {
   pickConversationPair,
   pickEnemyIdleLine,
@@ -63,6 +63,10 @@ const SPAWN_OFFSETS = [
   { dx: 18, dy: 0 },
   { dx: -48, dy: -10 },
   { dx: 48, dy: -10 },
+  { dx: -32, dy: 16 },
+  { dx: 32, dy: 16 },
+  { dx: -64, dy: 8 },
+  { dx: 64, dy: 8 },
 ];
 
 const PREF_DIST = {
@@ -1268,9 +1272,9 @@ export class InfiltrationEngine {
       this.ui?.onStateChange(this);
     } else if (!this.level.eagleCore.alive) {
       if (this.gameMode === GAME_MODE.EAGLE_RACE) {
-        const winTeam = this.raceWinner?.team || 'A';
-        this.raceRounds[winTeam] = (this.raceRounds[winTeam] || 0) + 1;
-        if (this.raceRounds[winTeam] >= 2) {
+        const winKey = this.raceTeamMode === 'ffa' ? `P${this.raceWinner?.slot ?? 0}` : (this.raceWinner?.team || 'A');
+        this.raceRounds[winKey] = (this.raceRounds[winKey] || 0) + 1;
+        if (this.raceRounds[winKey] >= 2) {
           this.state = GAME_STATE.LEVEL_CLEAR;
           this.levelClearTimer = 0;
         } else {
@@ -2844,11 +2848,10 @@ export class InfiltrationEngine {
   _canHarmOperative(attackerSlot, targetOp) {
     if (this.gameMode !== GAME_MODE.EAGLE_RACE || attackerSlot === null || attackerSlot === undefined) return false;
     if (targetOp.slot === attackerSlot) return false;
-    if (this.raceTeamMode === '2v2') {
-      const atkTeam = attackerSlot % 2 === 0 ? 'A' : 'B';
-      return targetOp.team !== atkTeam;
-    }
-    return true;
+    if (this.raceTeamMode === 'ffa' || this.raceTeamMode === '1v1') return true;
+    const atkOp = this.players.find((pl) => pl.slot === attackerSlot);
+    const atkTeam = atkOp ? (atkOp.team || 'A') : (attackerSlot % 2 === 0 ? 'A' : 'B');
+    return targetOp.team !== atkTeam;
   }
 
   _destroyProp(pr) {
@@ -3006,9 +3009,8 @@ export class InfiltrationEngine {
     if (this.hordeTimer > 0) return;
 
     this.hordeWave++;
-    this.hordeTimer = Math.max(220, 340 - this.hordeWave * 8);
-    // Reducimos el límite de enemigos para priorizar el duelo 1v1 / 2v2!
-    if (this.enemies.length >= 10) return;
+    this.hordeTimer = Math.max(200, 320 - this.hordeWave * 8);
+    if (this.enemies.length >= 16) return;
 
     const diff = DIFFICULTY_PROFILES[this.settings.difficulty] || DIFFICULTY_PROFILES.soldier;
     const hordePool =
@@ -3018,7 +3020,7 @@ export class InfiltrationEngine {
           ? [ENEMY_KIND.PATROL, ENEMY_KIND.DOG, ENEMY_KIND.FLAMER, ENEMY_KIND.ELITE, ENEMY_KIND.TESLA_TROOPER]
           : [ENEMY_KIND.ELITE, ENEMY_KIND.HEAVY, ENEMY_KIND.ASSASSIN, ENEMY_KIND.CHEMIST, ENEMY_KIND.TESLA_TROOPER];
 
-    const count = Math.min(2, 10 - this.enemies.length);
+    const count = Math.min(3, 16 - this.enemies.length);
     const core = this.level.eagleCore;
     for (let i = 0; i < count; i++) {
       const sp = spawners[(this.hordeWave + i * 3) % spawners.length];

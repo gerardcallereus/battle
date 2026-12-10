@@ -9,7 +9,7 @@ import {
   MAX_CAMPAIGN_LEVEL,
   PROP_TYPES,
   TILE_SIZE,
-} from './config.js?v=22';
+} from './config.js?v=23';
 import { computeBestOpenDirection, isWalkSegmentClear } from './los.js';
 
 // Generador procedural de Fortaleses Úniques (en U, L, Circular, Illes amb Ponts, Creu i Ziga-zaga)
@@ -1336,6 +1336,10 @@ export function generateRaceArena(seed, teamMode = '1v1') {
     { c: 49, r: 4 },
     { c: 4, r: 4 },
     { c: 49, r: 49 },
+    { c: 4, r: 26 },
+    { c: 49, r: 26 },
+    { c: 26, r: 4 },
+    { c: 26, r: 49 },
   ];
   const spawnPoints = corners.map((pt) => {
     carveRect(pt.r - 2, pt.c - 2, pt.r + 2, pt.c + 2, CELL.CASTLE_FLOOR);
@@ -1433,7 +1437,12 @@ export function generateRaceArena(seed, teamMode = '1v1') {
     { ...tc(38, 24), angle: Math.PI / 2, timer: 10, period: 135 },
   ];
 
-  const turretSpots = [[22, 22, Math.PI * 1.25, ENEMY_KIND.GUARD_TURRET], [31, 31, Math.PI * 0.25, ENEMY_KIND.TESLA_TURRET]];
+  const turretSpots = [
+    [22, 22, Math.PI * 1.25, ENEMY_KIND.GUARD_TURRET],
+    [31, 31, Math.PI * 0.25, ENEMY_KIND.TESLA_TURRET],
+    [22, 31, Math.PI * 0.75, ENEMY_KIND.FLAME_TURRET],
+    [31, 22, -Math.PI * 0.25, ENEMY_KIND.MISSILE_TURRET],
+  ];
   for (const [c, r, ang, tKind] of turretSpots) {
     const p = tc(c, r);
     enemies.push({
@@ -1451,8 +1460,11 @@ export function generateRaceArena(seed, teamMode = '1v1') {
     tc(13, 3), tc(40, 50), tc(3, 40), tc(50, 13),
   ];
 
-  const initKinds = [ENEMY_KIND.PATROL, ENEMY_KIND.DOG, ENEMY_KIND.ELITE, ENEMY_KIND.ASSASSIN];
-  for (let i = 0; i < 4; i++) {
+  const initKinds = [
+    ENEMY_KIND.PATROL, ENEMY_KIND.DOG, ENEMY_KIND.ELITE, ENEMY_KIND.ASSASSIN,
+    ENEMY_KIND.FLAMER, ENEMY_KIND.DRONE, ENEMY_KIND.ARMORED_DOG, ENEMY_KIND.TESLA_DRONE,
+  ];
+  for (let i = 0; i < initKinds.length; i++) {
     const sp = hordeSpawners[i % hordeSpawners.length];
     enemies.push({
       kind: initKinds[i],

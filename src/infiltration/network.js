@@ -12,8 +12,9 @@ const ICE_CONFIG = {
   ],
 };
 
-export const CALLSIGNS = ['ALFA', 'BRAVO', 'CHARLIE', 'DELTA'];
-export const SQUAD_COLORS = ['#4ade80', '#38bdf8', '#facc15', '#f472b6'];
+export const MAX_PLAYERS = 8;
+export const CALLSIGNS = ['ALFA', 'BRAVO', 'CHARLIE', 'DELTA', 'ECO', 'FOXTROT', 'GOLF', 'HOTEL'];
+export const SQUAD_COLORS = ['#4ade80', '#38bdf8', '#facc15', '#f472b6', '#fb923c', '#a78bfa', '#2dd4bf', '#f87171'];
 
 export function generateRoomCode(len = 5) {
   let out = '';
@@ -135,10 +136,10 @@ export class NetworkRoomManager {
   }
 
   _handleIncomingClient(conn) {
-    // Buscar primer slot libre (1..3)
+    // Buscar primer slot libre (1..MAX_PLAYERS-1)
     const usedSlots = new Set(this.roster.map((r) => r.slot));
     let assignedSlot = -1;
-    for (let s = 1; s < 4; s++) {
+    for (let s = 1; s < MAX_PLAYERS; s++) {
       if (!usedSlots.has(s)) {
         assignedSlot = s;
         break;
@@ -224,6 +225,16 @@ export class NetworkRoomManager {
       if (conn.open) {
         conn.send(packet);
       }
+    }
+  }
+
+  setMemberTeam(slot, team) {
+    if (this.role !== 'host' || (team !== 'A' && team !== 'B')) return;
+    const entry = this.roster.find((r) => r.slot === slot);
+    if (entry) {
+      entry.team = team;
+      this._broadcastRoster();
+      this.cb.onRosterChange?.(this.roster);
     }
   }
 
