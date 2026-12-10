@@ -9,8 +9,8 @@ import {
   MAX_CAMPAIGN_LEVEL,
   PROP_TYPES,
   TILE_SIZE,
-} from './config.js?v=23';
-import { computeBestOpenDirection, isWalkSegmentClear } from './los.js';
+} from './config.js?v=24';
+import { computeBestOpenDirection, isWalkSegmentClear } from './los.js?v=24';
 
 // Generador procedural de Fortaleses Úniques (en U, L, Circular, Illes amb Ponts, Creu i Ziga-zaga)
 // amb verificació BFS d'accessibilitat 100% garantida per a cada sala, cofre, torreta i enemic!
@@ -473,7 +473,17 @@ export function generateLevel(depth, seed) {
     }
   }
 
-  // ==================== PROTECCIÓ DEL NUCLI DE L'ÀGUILA ====================
+  // Determinar tipus de missió principal de la campanya perquè cada nivell tingui objectius variats
+  const missionType =
+    depth === 1 || depth % 5 === 0 || depth % 4 === 1
+      ? 'DESTROY_EAGLE'
+      : depth % 4 === 2
+        ? 'SABOTAGE_GENERATORS'
+        : depth % 4 === 3
+          ? 'ASSASSINATE_COMMAND'
+          : 'STEAL_ENIGMA';
+
+  // ==================== PROTECCIÓ DEL NUCLI DE L'ÀGUILA / SANCTUM ====================
   carveRect(coreR - 1, coreC - 1, coreR + 2, coreC + 2, CELL.RED_CARPET);
   for (let r = coreR - 1; r <= coreR + 2; r++) {
     for (let c = coreC - 1; c <= coreC + 2; c++) {
@@ -484,8 +494,10 @@ export function generateLevel(depth, seed) {
   }
   carveFloor(coreR + 2, coreC, CELL.RED_CARPET);
   carveFloor(coreR + 2, coreC + 1, CELL.RED_CARPET);
-  for (const [c, r] of [[coreC, coreR], [coreC + 1, coreR], [coreC, coreR + 1], [coreC + 1, coreR + 1]]) {
-    setCell(r, c, CELL.EAGLE_CORE, CELL.RED_CARPET);
+  if (missionType === 'DESTROY_EAGLE') {
+    for (const [c, r] of [[coreC, coreR], [coreC + 1, coreR], [coreC, coreR + 1], [coreC + 1, coreR + 1]]) {
+      setCell(r, c, CELL.EAGLE_CORE, CELL.RED_CARPET);
+    }
   }
   markClear(coreR - 2, coreR + 4, coreC - 2, coreC + 4);
   markClear(spawnR - 2, spawnR + 2, spawnC - 2, spawnC + 2);
@@ -1088,17 +1100,58 @@ export function generateLevel(depth, seed) {
     spawnEnemy(turretKinds[i % turretKinds.length], 1);
   }
 
+  // Objectius primaris alternatius segons missionType
+  const missionTargets = [];
+  if (missionType === 'SABOTAGE_GENERATORS') {
+    const genHp = 150 + depth * 15;
+    const spots = [
+      findSmartSpot(sec1Row + 2, sec0Row - 2, 4, midC - 2, 20),
+      findSmartSpot(sec1Row + 2, sec0Row - 2, midC + 2, cols - 5, 20),
+      { pos: { x: (coreC + 1) * TILE_SIZE, y: (coreR + 1) * TILE_SIZE } },
+    ];
+    spots.forEach((sp, idx) => {
+      const p = sp?.pos || tc(midC + idx * 2 - 2, Math.max(5, sec1Row - 3));
+      missionTargets.push({
+        id: `mgen_${idx + 1}`,
+        kind: 'GENERATOR',
+        x: p.x,
+        y: p.y,
+        hp: genHp,
+        maxHp: genHp,
+        completed: false,
+      });
+    });
+  } else if (missionType === 'ASSASSINATE_COMMAND') {
+    for (const e of enemies) {
+      if (e.isBoss) e.isMissionTarget = true;
+    }
+    const offSpot = findSmartSpot(sec1Row + 2, sec0Row - 2, 4, cols - 5, 24) || { pos: tc(midC, 22), bestAngle: Math.PI / 2 };
+    spawnEnemy(ENEMY_KIND.OFFICER, 1, { pos: offSpot.pos, baseAngle: offSpot.bestAngle, isMissionTarget: true });
+  } else if (missionType === 'STEAL_ENIGMA') {
+    missionTargets.push({
+      id: 'menigma_1',
+      kind: 'ENIGMA',
+      x: (coreC + 1) * TILE_SIZE,
+      y: (coreR + 1) * TILE_SIZE,
+      hp: 0,
+      maxHp: 0,
+      completed: false,
+    });
+  }
+
   const eagleCore = {
     x: (coreC + 1) * TILE_SIZE,
     y: (coreR + 1) * TILE_SIZE,
     hp: 650 + (depth - 1) * 145,
     maxHp: 650 + (depth - 1) * 145,
-    alive: true,
+    alive: missionType === 'DESTROY_EAGLE',
     tiles: [[coreC, coreR], [coreC + 1, coreR], [coreC, coreR + 1], [coreC + 1, coreR + 1]],
   };
 
   return {
     name: `${biome.name} (${archType}) — Incursión ${depth}`,
+    missionType,
+    missionTargets,
     archType,
     biome,
     biomeId: biome.id,
@@ -1143,7 +1196,7 @@ const RACE_ARENA_TYPES = [
   'FOUR_BASTIONS',
 ];
 
-export function generateRaceArena(seed, teamMode = '1v1') {
+export function generateRaceArena(seed, teamMode = '1v1', isDeathmatch = false) {
   const rng = mulberry32((seed ^ 0x9e3779b9) >>> 0);
   const ri = (a, b) => a + Math.floor(rng() * (b - a + 1));
   const biome = BIOMES[Math.abs(seed) % BIOMES.length];
@@ -1327,8 +1380,10 @@ export function generateRaceArena(seed, teamMode = '1v1') {
       }
     }
   }
-  for (const [c, r] of [[coreC, coreR], [coreC + 1, coreR], [coreC, coreR + 1], [coreC + 1, coreR + 1]]) {
-    setCell(r, c, CELL.EAGLE_CORE, CELL.RED_CARPET);
+  if (!isDeathmatch) {
+    for (const [c, r] of [[coreC, coreR], [coreC + 1, coreR], [coreC, coreR + 1], [coreC + 1, coreR + 1]]) {
+      setCell(r, c, CELL.EAGLE_CORE, CELL.RED_CARPET);
+    }
   }
 
   const corners = [
@@ -1480,12 +1535,14 @@ export function generateRaceArena(seed, teamMode = '1v1') {
     y: (coreR + 1) * TILE_SIZE,
     hp: 950,
     maxHp: 950,
-    alive: true,
+    alive: !isDeathmatch,
     tiles: [[coreC, coreR], [coreC + 1, coreR], [coreC, coreR + 1], [coreC + 1, coreR + 1]],
   };
 
   return {
-    name: `${arenaType} 54×54 (${teamMode.toUpperCase()}) — ¡Carrera al Águila!`,
+    name: `${arenaType} 54×54 (${teamMode.toUpperCase()}) — ${isDeathmatch ? '¡Duelo a Muerte!' : '¡Carrera al Águila!'}`,
+    missionType: isDeathmatch ? 'DEATHMATCH' : 'DESTROY_EAGLE',
+    missionTargets: [],
     arenaType,
     isRaceArena: true,
     teamMode,

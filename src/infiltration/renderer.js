@@ -13,8 +13,8 @@ import {
   VIEW_H,
   VIEW_W,
   WEAPONS,
-} from './config.js?v=23';
-import { GAME_STATE } from './engine.js';
+} from './config.js?v=24';
+import { GAME_STATE } from './engine.js?v=24';
 
 export class InfiltrationRenderer {
   constructor(canvas) {
@@ -389,7 +389,60 @@ export class InfiltrationRenderer {
       }
     }
 
-    this._drawEagleCore(ctx, level.eagleCore, engine.frame);
+    if (!level.missionType || level.missionType === 'DESTROY_EAGLE') {
+      this._drawEagleCore(ctx, level.eagleCore, engine.frame);
+    }
+
+    // Objetivos principales alternativos de campaña (Reactores y Máquina Enigma)
+    for (const mt of level.missionTargets || []) {
+      const mx = Math.round(mt.x);
+      const my = Math.round(mt.y);
+      if (mt.kind === 'GENERATOR') {
+        if (mt.completed) {
+          ctx.fillStyle = '#1e293b';
+          ctx.fillRect(mx - 14, my - 14, 28, 28);
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(mx - 9, my - 6, 7, 6);
+          ctx.fillRect(mx + 2, my + 1, 8, 5);
+          continue;
+        }
+        const pulse = 0.65 + Math.sin(engine.frame * 0.16) * 0.35;
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(mx - 14, my - 14, 28, 28);
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(mx - 14, my - 14, 28, 28);
+        ctx.fillStyle = `rgba(56, 189, 248, ${pulse})`;
+        ctx.beginPath();
+        ctx.arc(mx, my, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#090d16';
+        ctx.fillRect(mx - 13, my - 21, 26, 4);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(mx - 13, my - 21, Math.round(26 * Math.max(0, mt.hp / (mt.maxHp || 260))), 4);
+        ctx.font = 'bold 8px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#fde047';
+        ctx.fillText('⚡ REACTOR', mx, my - 24);
+      } else if (mt.kind === 'ENIGMA' && !mt.completed) {
+        ctx.fillStyle = '#451a03';
+        ctx.fillRect(mx - 15, my - 11, 30, 22);
+        ctx.strokeStyle = '#eab308';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(mx - 15, my - 11, 30, 22);
+        ctx.fillStyle = '#facc15';
+        ctx.fillRect(mx - 8, my - 6, 16, 12);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(mx - 6, my - 4, 12, 4);
+        const nearEnigma = localPlayer && Math.hypot(localPlayer.x - mt.x, localPlayer.y - mt.y) < 48;
+        ctx.font = 'bold 8px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+        ctx.fillRect(mx - 54, my - 26, 108, 12);
+        ctx.fillStyle = nearEnigma ? '#4ade80' : '#fde047';
+        ctx.fillText(nearEnigma ? '[E] ROBAR ENIGMA' : '📟 MÁQUINA ENIGMA', mx, my - 17);
+      }
+    }
 
     // Huellas de sangre dinámicas al caminar
     for (const fp of engine.footprints || []) {
@@ -699,15 +752,6 @@ export class InfiltrationRenderer {
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.arc(sw.x, sw.y, sw.maxR * t, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    for (const nr of engine.noiseRings || []) {
-      const t = 1 - nr.life / nr.maxLife;
-      ctx.strokeStyle = '#fbbf24';
-      ctx.globalAlpha = Math.max(0, 0.55 * (1 - t));
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.arc(nr.x, nr.y, nr.r, 0, Math.PI * 2);
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
@@ -1933,6 +1977,21 @@ export class InfiltrationRenderer {
       ctx.fillText('?', x, y - 16);
     }
 
+    if (e.isMissionTarget) {
+      ctx.save();
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.arc(x, y, 16 + Math.sin(frame * 0.15) * 2, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      ctx.font = 'bold 8px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fde047';
+      ctx.fillText('🎯 MANDO', x, y - 24);
+    }
+
     if (e.hp < e.maxHp) {
       ctx.fillStyle = '#090d16';
       ctx.fillRect(x - 10, y + 14, 20, 3);
@@ -2103,7 +2162,12 @@ export class InfiltrationRenderer {
         const maxRight = cy < 138 ? VIEW_W - 140 : VIEW_W - 38;
         const cx = Math.max(38, Math.min(maxRight, sx));
         const distMeters = Math.round(Math.hypot(obj.x - p.x, obj.y - p.y) / 16);
-        const icon = obj.type === 'door' ? '🚪' : obj.type === 'extract' ? '🚁' : '🦅';
+        const icon =
+          obj.type === 'door' ? '🚪' :
+          obj.type === 'extract' ? '🚁' :
+          obj.type === 'generator' ? '⚡' :
+          obj.type === 'enigma' ? '📟' :
+          obj.type === 'command' ? '🎯' : '🦅';
         ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
         ctx.fillRect(cx - 34, cy - 9, 68, 16);
         ctx.strokeStyle = obj.type === 'door' ? '#38bdf8' : obj.type === 'extract' ? '#4ade80' : '#facc15';
@@ -2186,12 +2250,13 @@ export class InfiltrationRenderer {
         engine.level.mapRevealed ||
         (pRef && Math.hypot(e.x - pRef.x, e.y - pRef.y) < 280) ||
         e.aiState === 'ALERT' ||
-        e.isBoss
+        e.isBoss ||
+        e.isMissionTarget
       ) {
         const isCam = e.kind?.startsWith('CAM') || e.kind === 'LASER';
         const isTur = e.kind?.includes('TURRET') || e.kind === 'WATCHTOWER' || e.kind === 'MG_NEST';
-        ctx.fillStyle = e.isBoss ? '#facc15' : isCam ? '#22d3ee' : isTur ? '#fb923c' : '#ef4444';
-        const sz = e.isBoss ? 3.8 : 2.2;
+        ctx.fillStyle = (e.isBoss || e.isMissionTarget) ? '#facc15' : isCam ? '#22d3ee' : isTur ? '#fb923c' : '#ef4444';
+        const sz = (e.isBoss || e.isMissionTarget) ? 3.8 : 2.2;
         ctx.fillRect(
           ox + (e.x / TILE_SIZE) * scale - sz * 0.5,
           oy + (e.y / TILE_SIZE) * scale - sz * 0.5,
@@ -2206,6 +2271,16 @@ export class InfiltrationRenderer {
       ctx.fillRect(
         ox + (engine.level.eagleCore.x / TILE_SIZE) * scale - 2,
         oy + (engine.level.eagleCore.y / TILE_SIZE) * scale - 2,
+        4,
+        4
+      );
+    }
+    for (const mt of engine.level.missionTargets || []) {
+      if (mt.completed) continue;
+      ctx.fillStyle = mt.kind === 'GENERATOR' ? '#38bdf8' : '#fde047';
+      ctx.fillRect(
+        ox + (mt.x / TILE_SIZE) * scale - 2,
+        oy + (mt.y / TILE_SIZE) * scale - 2,
         4,
         4
       );

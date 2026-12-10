@@ -1,4 +1,4 @@
-import { sfx } from './infiltration/audio.js?v=23';
+import { sfx } from './infiltration/audio.js?v=24';
 import {
   ABILITIES,
   ALERT_STATE,
@@ -15,10 +15,10 @@ import {
   VIEW_W,
   WEAPON_UPGRADES,
   WEAPONS,
-} from './infiltration/config.js?v=23';
-import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js?v=23';
-import { NetworkRoomManager } from './infiltration/network.js?v=23';
-import { InfiltrationRenderer } from './infiltration/renderer.js?v=23';
+} from './infiltration/config.js?v=24';
+import { GAME_STATE, InfiltrationEngine } from './infiltration/engine.js?v=24';
+import { NetworkRoomManager } from './infiltration/network.js?v=24';
+import { InfiltrationRenderer } from './infiltration/renderer.js?v=24';
 
 const STORAGE_SETTINGS_KEY = 'ironEagleSettings_v1';
 const STORAGE_PROFILE_KEY = 'ironEagleProfile_v1';
@@ -55,7 +55,9 @@ const canvas = document.getElementById('gameCanvas');
 const levelPill = document.getElementById('levelPill');
 const alertBadge = document.getElementById('alertBadge');
 const roomHudPill = document.getElementById('roomHudPill');
+const keycardPill = document.getElementById('keycardPill');
 const cntKeys = document.getElementById('cntKeys');
+const coreLabel = document.getElementById('coreLabel');
 const coreBar = document.getElementById('coreBar');
 const hpBar = document.getElementById('hpBar');
 const armorBar = document.getElementById('armorBar');
@@ -66,6 +68,7 @@ const weaponAmmo = document.getElementById('weaponAmmo');
 const hotbarStrip = document.getElementById('hotbarStrip');
 const controlsBar = document.getElementById('controlsBar');
 const muteBtn = document.getElementById('muteBtn');
+const pauseHudBtn = document.getElementById('pauseHudBtn');
 
 const briefingModal = document.getElementById('briefingModal');
 const tabBtnMission = document.getElementById('tabBtnMission');
@@ -307,8 +310,8 @@ function setNetMessage(msg, isError = false) {
 function renderRosterUI(roster, localSlot) {
   rosterCount.textContent = String(roster.length);
   rosterList.innerHTML = '';
-  const isTeamVersus = lobbyGameMode && lobbyGameMode.value === 'RACE_2V2';
-  const isFfa = lobbyGameMode && lobbyGameMode.value === 'RACE_FFA';
+  const isTeamVersus = lobbyGameMode && (lobbyGameMode.value === 'RACE_2V2' || lobbyGameMode.value === 'PVP_TDM');
+  const isFfa = lobbyGameMode && (lobbyGameMode.value === 'RACE_FFA' || lobbyGameMode.value === 'PVP_DM');
   for (const member of roster) {
     const li = document.createElement('li');
     li.className = 'roster-item';
@@ -389,44 +392,54 @@ const uiCallbacks = {
         recordMetaProgress(eng.depth, eng.depth >= MAX_CAMPAIGN_LEVEL);
       }
       const secs = (eng.levelFrames / 60).toFixed(1);
-      if (eng.gameMode === GAME_MODE.EAGLE_RACE) {
+      if (eng.gameMode === GAME_MODE.EAGLE_RACE || eng.gameMode === GAME_MODE.DEATHMATCH) {
+        const isDm = eng.gameMode === GAME_MODE.DEATHMATCH;
         const w = eng.raceWinner || { name: 'OPERATIVO', team: 'A' };
         const winTeam = w.team || 'A';
         const winTeamLabel = winTeam === 'A' ? 'EQUIPO A (AZUL)' : 'EQUIPO B (ROJO)';
         const teamAPlayers = eng.players.filter((pl) => (pl.team || (pl.slot % 2 === 0 ? 'A' : 'B')) === 'A');
         const teamBPlayers = eng.players.filter((pl) => (pl.team || (pl.slot % 2 === 0 ? 'A' : 'B')) === 'B');
-        const winnersList = (winTeam === 'A' ? teamAPlayers : teamBPlayers).map((pl) => pl.name).join(' & ') || w.name;
+        const winnersList = eng.raceTeamMode === 'ffa'
+          ? w.name
+          : ((winTeam === 'A' ? teamAPlayers : teamBPlayers).map((pl) => pl.name).join(' & ') || w.name);
         clearTitle.innerHTML =
           eng.raceTeamMode === 'ffa'
-            ? `⚔️ ¡<span>${w.name}</span> GANA EL TODOS CONTRA TODOS!`
+            ? `⚔️ ¡<span>${w.name}</span> GANA EL ${isDm ? 'DUELO A MUERTE' : 'TODOS CONTRA TODOS'}!`
             : eng.raceTeamMode === '2v2'
-              ? `🏆 ¡${winTeamLabel} GANA!`
+              ? `🏆 ¡${winTeamLabel} GANA${isDm ? ' EL DUELO TDM' : ''}!`
               : `🏆 ¡<span>${w.name}</span> GANA EL DUELO!`;
-        clearNextBiome.textContent = `Ganadores: ${winnersList} · Arena: ${eng.level.arenaType || '54×54'} · Tiempo: ${secs}s · Horda #${eng.hordeWave}`;
+        clearNextBiome.textContent = `Ganadores: ${winnersList} · Arena: ${eng.level.arenaType || '54×54'} · Tiempo: ${secs}s${isDm ? '' : ` · Horda #${eng.hordeWave}`}`;
         const sortedOps = [...eng.players].sort((a, b) => {
           const sa = a.stats || {};
           const sb = b.stats || {};
-          return ((sb.coreDamage || 0) + (sb.pvpKills || 0) * 120) - ((sa.coreDamage || 0) + (sa.pvpKills || 0) * 120);
+          return isDm
+            ? ((sb.pvpKills || 0) * 100 - (sb.deaths || 0)) - ((sa.pvpKills || 0) * 100 - (sa.deaths || 0))
+            : ((sb.coreDamage || 0) + (sb.pvpKills || 0) * 120) - ((sa.coreDamage || 0) + (sa.pvpKills || 0) * 120);
         });
         const rowsHtml = sortedOps.map((pl) => {
           const t = pl.team || (pl.slot % 2 === 0 ? 'A' : 'B');
           const st = pl.stats || { pvpKills: 0, deaths: 0, coreDamage: 0, aiKills: 0 };
-          const isWin = t === winTeam;
+          const isWin = eng.raceTeamMode === 'ffa' ? pl.name === w.name : t === winTeam;
           return `
             <tr class="${isWin ? 'versus-win-row' : ''}">
-              <td>${t === 'A' ? '🔵 A' : '🔴 B'}</td>
+              <td>${eng.raceTeamMode === 'ffa' ? '⚔️ FFA' : (t === 'A' ? '🔵 A' : '🔴 B')}</td>
               <td><strong>${isWin ? '🏆 ' : ''}${pl.name}</strong></td>
               <td>${st.pvpKills || 0}</td>
               <td>${st.deaths || 0}</td>
-              <td>${st.coreDamage || 0}</td>
+              <td>${isDm ? '—' : (st.coreDamage || 0)}</td>
               <td>${st.aiKills || 0}</td>
             </tr>
           `;
         }).join('');
+        const teamSummaryHtml = isDm
+          ? (eng.raceTeamMode === 'ffa'
+              ? `<div>🥇 Campeón FFA (Meta 10 bajas): <strong>${w.name}</strong></div>`
+              : `<div>🔵 Eq. A: <strong>${teamAPlayers.reduce((s, p) => s + (p.stats?.pvpKills || 0), 0)}/15 bajas</strong> · 🔴 Eq. B: <strong>${teamBPlayers.reduce((s, p) => s + (p.stats?.pvpKills || 0), 0)}/15 bajas</strong></div>`)
+          : `<div>🥇 Golpe final: <strong>${w.name} (${winTeam === 'A' ? '🔵 Eq. A' : '🔴 Eq. B'})</strong></div>
+             <div>🔵 Eq. A (${teamAPlayers.map((p) => p.name).join(', ') || '—'}): <strong>${eng.raceDamage?.A ?? 0} daño</strong></div>
+             <div>🔴 Eq. B (${teamBPlayers.map((p) => p.name).join(', ') || '—'}): <strong>${eng.raceDamage?.B ?? 0} daño</strong></div>`;
         clearStats.innerHTML = `
-          <div>🥇 Golpe final: <strong>${w.name} (${winTeam === 'A' ? '🔵 Eq. A' : '🔴 Eq. B'})</strong></div>
-          <div>🔵 Eq. A (${teamAPlayers.map((p) => p.name).join(', ') || '—'}): <strong>${eng.raceDamage?.A ?? 0} daño</strong></div>
-          <div>🔴 Eq. B (${teamBPlayers.map((p) => p.name).join(', ') || '—'}): <strong>${eng.raceDamage?.B ?? 0} daño</strong></div>
+          ${teamSummaryHtml}
           <div>⚔️ Bajas IA totales: <strong>${eng.totalKills}</strong></div>
           <div class="versus-table-wrap">
             <table class="versus-table">
@@ -494,17 +507,32 @@ const uiCallbacks = {
     if (!p) return;
     const core = eng.level.eagleCore;
     const bId = eng.level.biomeId || 'CASTLE';
-    if (eng.gameMode === GAME_MODE.EAGLE_RACE) {
+    if (eng.gameMode === GAME_MODE.DEATHMATCH) {
+      levelPill.textContent = `⚔️ ${eng.raceTeamMode === 'ffa' ? 'DUELO FFA' : 'DUELO TDM'} · ${eng.level.arenaType || 'ARENA'}`;
+    } else if (eng.gameMode === GAME_MODE.EAGLE_RACE) {
       levelPill.textContent = `🦅 ${eng.raceTeamMode.toUpperCase()} · ${eng.level.arenaType || 'ARENA'} · Horda #${eng.hordeWave}`;
     } else {
       levelPill.textContent = `${BIOME_ICONS[bId] || '🏰'} N${eng.depth}/${MAX_CAMPAIGN_LEVEL} · ${BIOME_SHORT[bId] || 'Castillo'}`;
     }
     levelPill.title = eng.level.name;
     cntKeys.textContent = String(eng.keycards ?? 0);
-    if (keycardPill) keycardPill.classList.toggle('hidden', eng.gameMode === GAME_MODE.EAGLE_RACE);
+    if (keycardPill) keycardPill.classList.toggle('hidden', eng.gameMode === GAME_MODE.EAGLE_RACE || eng.gameMode === GAME_MODE.DEATHMATCH);
 
     alertBadge.classList.remove('hidden-state', 'suspicious-state', 'alarm-state');
-    if (eng.gameMode === GAME_MODE.EAGLE_RACE) {
+    if (eng.gameMode === GAME_MODE.DEATHMATCH) {
+      alertBadge.classList.add('suspicious-state');
+      const dmK = (pl) => eng.players.length <= 1
+        ? ((pl.stats?.pvpKills || 0) + (pl.stats?.aiKills || 0))
+        : (pl.stats?.pvpKills || 0);
+      if (eng.raceTeamMode === 'ffa') {
+        const top = [...eng.players].sort((a, b) => dmK(b) - dmK(a))[0];
+        alertBadge.textContent = `⚔️ FFA · ${top?.name || '—'} (${top ? dmK(top) : 0}/10)`;
+      } else {
+        const killsA = eng.players.filter((pl) => (pl.team || (pl.slot % 2 === 0 ? 'A' : 'B')) === 'A').reduce((s, pl) => s + dmK(pl), 0);
+        const killsB = eng.players.filter((pl) => (pl.team || (pl.slot % 2 === 0 ? 'A' : 'B')) === 'B').reduce((s, pl) => s + dmK(pl), 0);
+        alertBadge.textContent = `🔵 A ${killsA}/15 ⚔️ 🔴 B ${killsB}/15`;
+      }
+    } else if (eng.gameMode === GAME_MODE.EAGLE_RACE) {
       if (eng.raceTeamMode === 'ffa') {
         const top = [...eng.players].sort((a, b) => (b.stats?.coreDamage || 0) - (a.stats?.coreDamage || 0))[0];
         alertBadge.classList.add('suspicious-state');
@@ -535,7 +563,11 @@ const uiCallbacks = {
               : '🟢 OCULTO (SIGILO)';
     }
 
-    coreBar.style.width = `${Math.max(0, (core.hp / core.maxHp) * 100)}%`;
+    const missionProg = eng.getMissionProgress
+      ? eng.getMissionProgress()
+      : { label: '🦅 NÚCLEO', pct: core.hp / Math.max(1, core.maxHp) };
+    if (coreLabel) coreLabel.textContent = missionProg.label;
+    coreBar.style.width = `${Math.max(0, Math.min(1, missionProg.pct)) * 100}%`;
     hpBar.style.width = `${Math.max(0, (p.hp / p.maxHp) * 100)}%`;
     armorBar.style.width = `${Math.max(0, (p.armor / p.maxArmor) * 100)}%`;
     stamBar.style.width = `${Math.max(0, (p.stamina / p.maxStamina) * 100)}%`;
@@ -607,7 +639,7 @@ const uiCallbacks = {
       }
     }
 
-    if (eng.state === GAME_STATE.LEVEL_CLEAR && (!net || !net.isClient) && eng.gameMode !== GAME_MODE.EAGLE_RACE && eng.depth < MAX_CAMPAIGN_LEVEL) {
+    if (eng.state === GAME_STATE.LEVEL_CLEAR && (!net || !net.isClient) && eng.gameMode === GAME_MODE.CAMPAIGN && eng.depth < MAX_CAMPAIGN_LEVEL) {
       const sLeft = Math.ceil(eng.levelClearTimer / 60);
       nextLevelBtn.textContent = `▶ AVANZAR A INCURSIÓN ${eng.depth + 1}/${MAX_CAMPAIGN_LEVEL} (${sLeft}s)`;
     }
@@ -747,6 +779,8 @@ function parseSelectedMode(val) {
   if (val === 'RACE_1V1') return { mode: GAME_MODE.EAGLE_RACE, teamMode: '1v1' };
   if (val === 'RACE_2V2') return { mode: GAME_MODE.EAGLE_RACE, teamMode: '2v2' };
   if (val === 'RACE_FFA') return { mode: GAME_MODE.EAGLE_RACE, teamMode: 'ffa' };
+  if (val === 'PVP_DM') return { mode: GAME_MODE.DEATHMATCH, teamMode: 'ffa' };
+  if (val === 'PVP_TDM') return { mode: GAME_MODE.DEATHMATCH, teamMode: '2v2' };
   return { mode: GAME_MODE.CAMPAIGN, teamMode: '1v1' };
 }
 
@@ -901,7 +935,7 @@ nextLevelBtn.addEventListener('click', () => {
     needFullHistoryBroadcast = true;
     return;
   }
-  if (engine.gameMode === GAME_MODE.EAGLE_RACE || engine.depth >= MAX_CAMPAIGN_LEVEL) {
+  if (engine.gameMode === GAME_MODE.EAGLE_RACE || engine.gameMode === GAME_MODE.DEATHMATCH || engine.depth >= MAX_CAMPAIGN_LEVEL) {
     const seed = Math.floor(Math.random() * 1e9) >>> 0;
     const roster = net.isHost ? net.roster : [{ slot: 0, name: inputNick.value.trim() || 'ALFA', color: '#4ade80', skin: userProfile.skin }];
     const mode = engine.gameMode;
@@ -949,6 +983,22 @@ function toggleSound() {
   muteBtn.blur();
 }
 muteBtn.addEventListener('click', toggleSound);
+
+pauseHudBtn?.addEventListener('click', () => {
+  pauseHudBtn.blur();
+  if (engine.state === GAME_STATE.PLAYING) {
+    engine.state = GAME_STATE.PAUSED;
+    uiCallbacks.onStateChange(engine);
+  } else if (engine.state === GAME_STATE.PAUSED) {
+    openedSettingsFromPause = false;
+    backToGameBtn?.classList.add('hidden');
+    briefingModal.classList.add('hidden');
+    engine.state = GAME_STATE.PLAYING;
+    uiCallbacks.onStateChange(engine);
+  } else if (engine.state === GAME_STATE.BRIEFING) {
+    switchMenuTab('settings');
+  }
+});
 
 const PREVENT_KEYS = new Set([
   'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab',

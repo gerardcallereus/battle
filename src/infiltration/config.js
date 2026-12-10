@@ -203,9 +203,9 @@ export const WEAPONS = {
   },
   MG42: {
     id: 'MG42', icon: '⚙️', name: 'Ametralladora MG-42', shortName: 'MG-42', type: 'bullet',
-    magSize: 75, reloadFrames: 105, fireDelay: 4, damage: 20, speed: 11.8, pellets: 1,
-    spread: 0.1, pierceShield: false, pierce: 0, wallDamage: 15, noiseRadius: 290,
-    tracerColor: '#f43f5e', auto: true,
+    magSize: 75, reloadFrames: 112, fireDelay: 5, damage: 13, speed: 11.5, pellets: 1,
+    spread: 0.11, pierceShield: false, pierce: 0, wallDamage: 12, noiseRadius: 290,
+    tracerColor: '#f43f5e', auto: true, movePenalty: 0.82,
     aimDist: 135, aimMinDist: 55, aimMaxDist: 185, adjustableAim: true,
   },
   FLAMER: {
@@ -242,9 +242,10 @@ export const GADGETS = {
   SMOKE: { id: 'SMOKE', name: 'Bote de Humo', shortName: 'HUMO', icon: '💨', fuseFrames: 30, radius: 82, durationFrames: 480, aimDist: 105, aimMinDist: 36, aimMaxDist: 175, adjustableAim: true },
   DECOY: { id: 'DECOY', name: 'Pato Señuelo Parlante', shortName: 'PATO', icon: '🦆', fuseFrames: 190, radius: 95, damage: 150, aimDist: 110, aimMinDist: 36, aimMaxDist: 175, adjustableAim: true },
   MED_PEN: { id: 'MED_PEN', name: 'Inyector Médico (+65 HP)', shortName: 'BOTIQUÍN', icon: '💉', instant: true, aimDist: 36, adjustableAim: false },
+  ARMOR_PLATE: { id: 'ARMOR_PLATE', name: 'Placa de Blindaje (+50 Escudo)', shortName: 'PLACA', icon: '🛡️', instant: true, aimDist: 36, adjustableAim: false },
 };
 
-export const GADGET_ORDER = ['C4', 'EMP', 'FRAG', 'SMOKE', 'DECOY', 'MED_PEN'];
+export const GADGET_ORDER = ['C4', 'EMP', 'FRAG', 'SMOKE', 'DECOY', 'MED_PEN', 'ARMOR_PLATE'];
 
 // ==================== 10 HABILIDADES ESPECIALES (PERKS) ====================
 export const ABILITIES = {
@@ -426,7 +427,7 @@ export const RACE_SHOP_ITEMS = [
   { id: 'FG42', kind: 'weapon', label: '🎯 FG-42', cost: 200 },
   { id: 'PANZER', kind: 'weapon', label: '🚀 Bazooka', cost: 260 },
   { id: 'TESLA_GUN', kind: 'weapon', label: '⚡ Tesla', cost: 240 },
-  { id: 'ARMOR_50', kind: 'perk', label: '🛡️ +50 Escudo', cost: 90 },
+  { id: 'ARMOR_50', kind: 'perk', label: '🛡️ +2 Placas Escudo', cost: 90 },
   { id: 'FRAG_2', kind: 'gadget', label: '💣 +2 Frag', cost: 80 },
   { id: 'MED_1', kind: 'gadget', label: '💉 +1 Botiquín', cost: 85 },
 ];
@@ -507,6 +508,14 @@ export const DEFAULT_SETTINGS = {
 export const GAME_MODE = {
   CAMPAIGN: 'CAMPAIGN',
   EAGLE_RACE: 'EAGLE_RACE',
+  DEATHMATCH: 'DEATHMATCH',
+};
+
+export const CAMPAIGN_MISSIONS = {
+  DESTROY_EAGLE: { id: 'DESTROY_EAGLE', hudLabel: '🦅 NÚCLEO', title: 'Destruir el Núcleo del Águila' },
+  SABOTAGE_GENERATORS: { id: 'SABOTAGE_GENERATORS', hudLabel: '⚡ REACTOR', title: 'Sabotear los 3 Generadores' },
+  ASSASSINATE_COMMAND: { id: 'ASSASSINATE_COMMAND', hudLabel: '🎯 MANDOS', title: 'Eliminar al Alto Mando' },
+  STEAL_ENIGMA: { id: 'STEAL_ENIGMA', hudLabel: '📟 ENIGMA', title: 'Robar la Máquina Enigma' },
 };
 
 export const DIFFICULTY_PROFILES = {

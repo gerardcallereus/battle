@@ -1,4 +1,4 @@
-import { sfx } from './audio.js?v=23';
+import { sfx } from './audio.js?v=24';
 import {
   ABILITIES,
   ABILITY_KEYS,
@@ -26,14 +26,14 @@ import {
   WEAPON_ORDER,
   WEAPON_UPGRADES,
   WEAPONS,
-} from './config.js?v=23';
+} from './config.js?v=24';
 import {
   pickConversationPair,
   pickEnemyIdleLine,
   pickEnemyReaction,
   pickPlayerLine,
-} from './dialogue.js';
-import { generateLevel, generateRaceArena } from './levelgen.js';
+} from './dialogue.js?v=24';
+import { generateLevel, generateRaceArena } from './levelgen.js?v=24';
 import {
   angleDiff,
   castVisionRay,
@@ -43,11 +43,12 @@ import {
   findNextGridStep,
   hasDirectLineOfSight,
   hasLineOfSightInCone,
+  isCellOpaque,
   isCellSolidDrone,
   isCellSolidGround,
   isWalkSegmentClear,
-} from './los.js';
-import { CALLSIGNS, SQUAD_COLORS } from './network.js';
+} from './los.js?v=24';
+import { CALLSIGNS, SQUAD_COLORS } from './network.js?v=24';
 
 export const GAME_STATE = {
   BRIEFING: 'BRIEFING',
@@ -226,7 +227,8 @@ export class InfiltrationEngine {
         MG42: 150, FLAMER: 180, PANZER: 4, TESLA_GUN: 54,
       },
       fireCooldown: 0, reloadTimer: 0,
-      gadgetCharges: { C4: 3, EMP: 2, FRAG: 2, SMOKE: 2, DECOY: 0, MED_PEN: 1 },
+      mgHeat: 0, lastDamagedFrame: 0,
+      gadgetCharges: { C4: 3, EMP: 2, FRAG: 2, SMOKE: 2, DECOY: 0, MED_PEN: 1, ARMOR_PLATE: 1 },
       gadgetCooldown: 0,
       recentKillsWindow: 0,
       recentKillsCount: 0,
@@ -493,8 +495,9 @@ export class InfiltrationEngine {
 
   loadLevel(depth) {
     this.depth = depth;
-    if (this.gameMode === GAME_MODE.EAGLE_RACE) {
-      this.level = generateRaceArena(this.levelSeedFor(1), this.raceTeamMode);
+    const isArena = this.gameMode === GAME_MODE.EAGLE_RACE || this.gameMode === GAME_MODE.DEATHMATCH;
+    if (isArena) {
+      this.level = generateRaceArena(this.levelSeedFor(1), this.raceTeamMode, this.gameMode === GAME_MODE.DEATHMATCH);
     } else {
       this.level = generateLevel(depth, this.levelSeedFor(depth));
     }
@@ -502,7 +505,7 @@ export class InfiltrationEngine {
 
     const sp = this.level.playerSpawn;
     for (const op of this.players) {
-      if (this.gameMode === GAME_MODE.EAGLE_RACE && Array.isArray(this.level.spawnPoints)) {
+      if (isArena && Array.isArray(this.level.spawnPoints)) {
         const corner = this.level.spawnPoints[op.slot % this.level.spawnPoints.length];
         op.x = corner.x;
         op.y = corner.y;
@@ -523,9 +526,12 @@ export class InfiltrationEngine {
       op.reloadTimer = 0;
       op.hiddenInPropId = null;
       op.cloaked = false;
-      // Asegurar que MED_PEN esté disponible en la barra si tiene cargas
+      // Asegurar que MED_PEN y ARMOR_PLATE estén disponibles en la barra si tienen cargas
       if ((op.gadgetCharges.MED_PEN ?? 0) > 0) {
         this.ensureHotbarEntry(op, 'gadget', 'MED_PEN', false);
+      }
+      if ((op.gadgetCharges.ARMOR_PLATE ?? 0) > 0) {
+        this.ensureHotbarEntry(op, 'gadget', 'ARMOR_PLATE', false);
       }
       if (op.downed || op.hp <= 0) {
         op.downed = false;
@@ -613,6 +619,7 @@ export class InfiltrationEngine {
         domeActive: true,
         radius: base.radius,
         isBoss: Boolean(def.isBoss),
+        isMissionTarget: Boolean(def.isMissionTarget),
         bossVariant: def.bossVariant || null,
         hp: Math.round(base.hp * (def.isBoss ? 1 + (this.depth - 1) * 0.16 : hpScale) * (def.isBoss ? diff.hpMult : 1)),
         maxHp: Math.round(base.hp * (def.isBoss ? 1 + (this.depth - 1) * 0.16 : hpScale) * (def.isBoss ? diff.hpMult : 1)),
@@ -645,6 +652,72 @@ export class InfiltrationEngine {
         phase: idx * 0.85,
       };
     });
+  }
+
+  isPrimaryMissionComplete() {
+    if (this.gameMode === GAME_MODE.DEATHMATCH) {
+      const dmKills = (p) => this.players.length <= 1
+        ? ((p.stats?.pvpKills || 0) + (p.stats?.aiKills || 0))
+        : (p.stats?.pvpKills || 0);
+      if (this.raceTeamMode === 'ffa' || this.raceTeamMode === '1v1') {
+        const winOp = this.players.find((p) => dmKills(p) >= 10);
+        if (winOp) {
+          this.raceWinner = { slot: winOp.slot, name: winOp.name, team: winOp.team || 'A', teamMode: this.raceTeamMode };
+          return true;
+        }
+        return false;
+      }
+      const killsA = this.players.filter((p) => (p.team || 'A') === 'A').reduce((s, p) => s + dmKills(p), 0);
+      const killsB = this.players.filter((p) => (p.team || 'A') === 'B').reduce((s, p) => s + dmKills(p), 0);
+      if (killsA >= 15 || killsB >= 15) {
+        const winTeam = killsA >= 15 ? 'A' : 'B';
+        const topOp = this.players.filter((p) => (p.team || 'A') === winTeam).sort((a, b) => dmKills(b) - dmKills(a))[0];
+        this.raceWinner = { slot: topOp?.slot || 0, name: topOp?.name || 'OPERATIVO', team: winTeam, teamMode: this.raceTeamMode };
+        return true;
+      }
+      return false;
+    }
+    const mt = this.level?.missionType || 'DESTROY_EAGLE';
+    if (mt === 'SABOTAGE_GENERATORS' || mt === 'STEAL_ENIGMA') {
+      const list = this.level?.missionTargets || [];
+      return list.length > 0 && list.every((t) => t.completed);
+    }
+    if (mt === 'ASSASSINATE_COMMAND') {
+      return !this.enemies.some((e) => e.isMissionTarget && e.hp > 0);
+    }
+    return !this.level.eagleCore.alive;
+  }
+
+  getMissionProgress() {
+    if (this.gameMode === GAME_MODE.DEATHMATCH) {
+      const dmKills = (p) => this.players.length <= 1
+        ? ((p.stats?.pvpKills || 0) + (p.stats?.aiKills || 0))
+        : (p.stats?.pvpKills || 0);
+      const goal = (this.raceTeamMode === 'ffa' || this.raceTeamMode === '1v1') ? 10 : 15;
+      const maxK = (this.raceTeamMode === 'ffa' || this.raceTeamMode === '1v1')
+        ? Math.max(0, ...this.players.map((p) => dmKills(p)))
+        : Math.max(
+            this.players.filter((p) => (p.team || 'A') === 'A').reduce((s, p) => s + dmKills(p), 0),
+            this.players.filter((p) => (p.team || 'A') === 'B').reduce((s, p) => s + dmKills(p), 0)
+          );
+      return { label: `⚔️ ${maxK}/${goal}`, pct: Math.min(1, maxK / goal) };
+    }
+    const mt = this.level?.missionType || 'DESTROY_EAGLE';
+    if (mt === 'SABOTAGE_GENERATORS') {
+      const list = this.level.missionTargets || [];
+      const rem = list.filter((t) => !t.completed).length;
+      return { label: `⚡ REACTOR (${rem})`, pct: list.length ? rem / list.length : 0 };
+    }
+    if (mt === 'ASSASSINATE_COMMAND') {
+      const rem = this.enemies.filter((e) => e.isMissionTarget && e.hp > 0).length;
+      return { label: `🎯 MANDOS (${rem})`, pct: Math.min(1, rem / 2) };
+    }
+    if (mt === 'STEAL_ENIGMA') {
+      const rem = (this.level.missionTargets || []).some((t) => !t.completed) ? 1 : 0;
+      return { label: '📟 ENIGMA', pct: rem };
+    }
+    const core = this.level.eagleCore;
+    return { label: '🦅 NÚCLEO', pct: Math.max(0, core.hp / Math.max(1, core.maxHp)) };
   }
 
   buyWeaponUpgrade(id) {
@@ -721,7 +794,9 @@ export class InfiltrationEngine {
       p.ammoInMag[item.id] = WEAPONS[item.id].magSize;
       this.ensureHotbarEntry(p, 'weapon', item.id, true);
     } else if (item.id === 'ARMOR_50') {
-      p.armor = Math.min(p.maxArmor, p.armor + 50);
+      p.armor = Math.min(p.maxArmor, p.armor + 25);
+      p.gadgetCharges.ARMOR_PLATE = (p.gadgetCharges.ARMOR_PLATE || 0) + 2;
+      this.ensureHotbarEntry(p, 'gadget', 'ARMOR_PLATE', false);
     } else if (item.id === 'FRAG_2') {
       p.gadgetCharges.FRAG = (p.gadgetCharges.FRAG || 0) + 2;
       this.ensureHotbarEntry(p, 'gadget', 'FRAG', false);
@@ -1264,14 +1339,20 @@ export class InfiltrationEngine {
       return;
     }
 
-    const allDown = this.gameMode !== GAME_MODE.EAGLE_RACE && this.players.every((op) => op.downed || op.hp <= 0);
+    const isVersus = this.gameMode === GAME_MODE.EAGLE_RACE || this.gameMode === GAME_MODE.DEATHMATCH;
+    const allDown = !isVersus && this.players.every((op) => op.downed || op.hp <= 0);
     if (allDown) {
       this.state = GAME_STATE.DEFEAT;
       this.totalFrames += this.levelFrames;
       this._sfx('defeat');
       this.ui?.onStateChange(this);
-    } else if (!this.level.eagleCore.alive) {
-      if (this.gameMode === GAME_MODE.EAGLE_RACE) {
+    } else if (this.isPrimaryMissionComplete()) {
+      if (this.gameMode === GAME_MODE.DEATHMATCH) {
+        this.state = GAME_STATE.LEVEL_CLEAR;
+        this.levelClearTimer = 0;
+        this._sfx('victory');
+        this.ui?.onStateChange(this);
+      } else if (this.gameMode === GAME_MODE.EAGLE_RACE) {
         const winKey = this.raceTeamMode === 'ffa' ? `P${this.raceWinner?.slot ?? 0}` : (this.raceWinner?.team || 'A');
         this.raceRounds[winKey] = (this.raceRounds[winKey] || 0) + 1;
         if (this.raceRounds[winKey] >= 2) {
@@ -1329,6 +1410,10 @@ export class InfiltrationEngine {
     if (vent) return { type: 'vent', target: vent };
     const sw = this.level.switches.find((s) => !s.used && Math.hypot(s.x - p.x, s.y - p.y) <= 40);
     if (sw) return { type: 'switch', target: sw };
+    const enigma = (this.level.missionTargets || []).find(
+      (t) => !t.completed && t.kind === 'ENIGMA' && Math.hypot(t.x - p.x, t.y - p.y) <= 44
+    );
+    if (enigma) return { type: 'enigma', target: enigma };
     const obj = (this.level.objectives || []).find(
       (o) => !o.completed && o.kind !== 'RADIO_ANTENNA' && Math.hypot(o.x - p.x, o.y - p.y) <= 44
     );
@@ -1472,6 +1557,15 @@ export class InfiltrationEngine {
       const door = this.level.doors.find((d) => d.sector === it.target.sector);
       if (door && !door.open) this._openDoor(door, 'INTERRUPTOR ACTIVADO — PUERTA ABIERTA');
       else this._sfx('pickup');
+      return;
+    }
+
+    if (it.type === 'enigma') {
+      it.target.completed = true;
+      this.upgradePoints = (this.upgradePoints || 0) + 1;
+      this._sfx('loot');
+      this._spawnParticles(it.target.x, it.target.y, '#facc15', 22, 3.0);
+      this._addFloatingText(it.target.x, it.target.y - 22, '📟 ¡MÁQUINA ENIGMA ROBADA!', '#facc15');
       return;
     }
 
@@ -1669,8 +1763,9 @@ export class InfiltrationEngine {
       if (p) {
         p.sprinting = false;
         p.hiddenInPropId = null;
-        if (p.downed && this.gameMode === GAME_MODE.EAGLE_RACE && Array.isArray(this.level.spawnPoints)) {
-          p.respawnTimer = (p.respawnTimer ?? 240) - 1;
+        const isRespawnMode = this.gameMode === GAME_MODE.EAGLE_RACE || this.gameMode === GAME_MODE.DEATHMATCH;
+        if (p.downed && isRespawnMode && Array.isArray(this.level.spawnPoints)) {
+          p.respawnTimer = (p.respawnTimer ?? 180) - 1;
           if (p.respawnTimer <= 0) {
             const corner = this.level.spawnPoints[p.slot % this.level.spawnPoints.length];
             p.x = corner.x;
@@ -1700,6 +1795,9 @@ export class InfiltrationEngine {
 
     if (this.hasAbility(p, 'KINETIC_SHIELD') && this.frame % 36 === 0 && p.armor < p.maxArmor) {
       p.armor = Math.min(p.maxArmor, p.armor + 1);
+    } else if (this.frame - (p.lastDamagedFrame || 0) > 420 && p.armor < 25 && this.frame % 20 === 0) {
+      // Regeneración suave de escudo de reserva base (hasta 25) tras 7s fuera de combate
+      p.armor = Math.min(25, p.armor + 1);
     }
 
     // Sincronizar mira y slot
@@ -1821,7 +1919,8 @@ export class InfiltrationEngine {
         p.stamina = Math.min(p.maxStamina, p.stamina + 0.38 * p.speedMult);
       }
 
-      const slowMult = (p.slowTimer > 0 ? 0.62 : 1.0) * (p.carryingBodyId ? 0.78 : 1.0);
+      const wpnWeight = activeItem.kind === 'weapon' ? (wpn.movePenalty || 1.0) : 1.0;
+      const slowMult = (p.slowTimer > 0 ? 0.62 : 1.0) * (p.carryingBodyId ? 0.78 : 1.0) * wpnWeight;
       const targetSpeed = (wantsSprint ? 3.25 : 2.18) * p.speedMult * slowMult;
       // Inercia / interpolación suave para movimiento sedoso en cualquier dirección!
       const targetVx = mx * targetSpeed;
@@ -1918,6 +2017,9 @@ export class InfiltrationEngine {
       this._emitNoise(p.x, p.y, 78, p.slot);
     }
 
+    if (p.mgHeat > 0 && (!inp.useHeld || activeWpnId !== 'MG42')) {
+      p.mgHeat = Math.max(0, p.mgHeat - 0.0025);
+    }
     // TECLA Q: Dispara el arma activa O usa el objeto/gadget seleccionado en los slots 1..0!
     if (activeItem.kind === 'weapon') {
       if ((wpn.auto ? inp.useHeld : inp.useJust) && p.fireCooldown <= 0 && p.reloadTimer <= 0) {
@@ -1986,9 +2088,11 @@ export class InfiltrationEngine {
     const hasIncendiary = this.hasAbility(p, 'INCENDIARY_ROUNDS');
     const apBonus = (this.weaponUpgrades?.has('AP_ROUNDS') ? 1.2 : 1.0) * (p.activeReloadBonus ? 1.15 : 1.0);
     if (p.ammoInMag[wpn.id] === 0) p.activeReloadBonus = false;
+    if (wpn.id === 'MG42') p.mgHeat = Math.min(0.12, (p.mgHeat || 0) + 0.006);
+    const extraSpread = wpn.id === 'MG42' ? (p.mgHeat || 0) : 0;
 
     for (let i = 0; i < wpn.pellets; i++) {
-      const angle = p.aimAngle + (Math.random() - 0.5) * wpn.spread * 2;
+      const angle = p.aimAngle + (Math.random() - 0.5) * (wpn.spread + extraSpread) * 2;
       const spd = wpn.speed * (hasOptics ? 1.15 : 1.0);
       this.bullets.push({
         type: wpn.type,
@@ -2051,19 +2155,36 @@ export class InfiltrationEngine {
       return;
     }
 
+    // Objeto instantáneo: Placa de Blindaje (+50 Escudo)
+    if (gKey === 'ARMOR_PLATE') {
+      if (p.armor >= p.maxArmor) {
+        this._addFloatingText(p.x, p.y - 20, '🛡️ ESCUDO AL MÁXIMO', '#60a5fa');
+        return;
+      }
+      p.gadgetCharges[gKey]--;
+      p.gadgetCooldown = 24;
+      p.armor = Math.min(p.maxArmor, p.armor + 50);
+      this._sfx('pickup');
+      this._spawnParticles(p.x, p.y, '#60a5fa', 14, 2.2);
+      this._addFloatingText(p.x, p.y - 20, '🛡️ +50 ESCUDO', '#60a5fa');
+      return;
+    }
+
     p.gadgetCharges[gKey]--;
     p.gadgetCooldown = 26;
 
-    // Lanza directamente hacia la posición exacta de la mira circular WASD
+    // Lanza hacia la mira comprobando colisión con muros altos para no atravesar paredes!
     const maxThrow = cfg.aimMaxDist ?? cfg.aimDist ?? (gKey === 'C4' ? 54 : 175);
     const aimDist = Math.min(maxThrow, Math.max(36, Math.hypot(p.aimOffX, p.aimOffY)));
+    const ray = castVisionRay(this.level, p.x, p.y, p.aimAngle, aimDist);
+    const safeDist = ray.hit ? Math.max(12, ray.dist - 10) : aimDist;
     const tx = p.x + Math.cos(p.aimAngle) * aimDist;
     const ty = p.y + Math.sin(p.aimAngle) * aimDist;
 
     if (gKey === 'DECOY') {
       this.decoys.push({
-        x: tx,
-        y: ty,
+        x: p.x + Math.cos(p.aimAngle) * safeDist,
+        y: p.y + Math.sin(p.aimAngle) * safeDist,
         fuse: cfg.fuseFrames,
         radius: cfg.radius,
         damage: cfg.damage,
@@ -2073,9 +2194,13 @@ export class InfiltrationEngine {
       return;
     }
 
+    const flightFrames = gKey === 'C4' ? 7 : 13;
     this.thrownGadgets.push({
       kind: gKey, fromEnemy: false, ownerSlot: p.slot,
       x: p.x, y: p.y, startX: p.x, startY: p.y, targetX: tx, targetY: ty,
+      vx: (tx - p.x) / flightFrames,
+      vy: (ty - p.y) / flightFrames,
+      flightLeft: flightFrames,
       travelProgress: 0, fuse: cfg.fuseFrames, maxFuse: cfg.fuseFrames,
     });
     this._sfx(gKey === 'C4' ? 'c4plant' : 'dash');
@@ -2147,9 +2272,44 @@ export class InfiltrationEngine {
     for (let i = this.thrownGadgets.length - 1; i >= 0; i--) {
       const g = this.thrownGadgets[i];
       if (g.travelProgress < 1) {
-        g.travelProgress = Math.min(1, g.travelProgress + (g.kind === 'C4' ? 0.14 : 0.08));
-        g.x = g.startX + (g.targetX - g.startX) * g.travelProgress;
-        g.y = g.startY + (g.targetY - g.startY) * g.travelProgress;
+        if (typeof g.flightLeft === 'number' && typeof g.vx === 'number') {
+          g.flightLeft--;
+          const totalF = g.kind === 'C4' ? 7 : 13;
+          g.travelProgress = Math.min(1, 1 - g.flightLeft / totalF);
+          const nx = g.x + g.vx;
+          const nc = Math.floor(nx / TILE_SIZE);
+          const curR = Math.floor(g.y / TILE_SIZE);
+          if (nc <= 0 || nc >= this.level.cols - 1 || isCellOpaque(this.level.grid[curR]?.[nc])) {
+            g.vx *= -0.42;
+            this._sfx('ping', false, g.x, g.y);
+          } else {
+            g.x = nx;
+          }
+          const ny = g.y + g.vy;
+          const nr = Math.floor(ny / TILE_SIZE);
+          const curC = Math.floor(g.x / TILE_SIZE);
+          if (nr <= 0 || nr >= this.level.rows - 1 || isCellOpaque(this.level.grid[nr]?.[curC])) {
+            g.vy *= -0.42;
+            this._sfx('ping', false, g.x, g.y);
+          } else {
+            g.y = ny;
+          }
+          if (g.flightLeft <= 0) g.travelProgress = 1;
+        } else {
+          // Proyectiles enemigos (ej. GAS) con rebote simple en muros opacos
+          const nextProg = Math.min(1, g.travelProgress + 0.08);
+          const nx = g.startX + (g.targetX - g.startX) * nextProg;
+          const ny = g.startY + (g.targetY - g.startY) * nextProg;
+          const nr = Math.floor(ny / TILE_SIZE);
+          const nc = Math.floor(nx / TILE_SIZE);
+          if (isCellOpaque(this.level.grid[nr]?.[nc])) {
+            g.travelProgress = 1;
+          } else {
+            g.travelProgress = nextProg;
+            g.x = nx;
+            g.y = ny;
+          }
+        }
       } else {
         g.fuse--;
         if (g.kind === 'C4' && g.fuse > 0 && g.fuse % 18 === 0) this._sfx('c4beep');
@@ -2180,6 +2340,8 @@ export class InfiltrationEngine {
       let affected = 0;
       for (const e of this.enemies) {
         if (Math.hypot(e.x - g.x, e.y - g.y) > cfg.radius) continue;
+        // La onda PEM no atraviesa muros opacos a otra habitación
+        if (!hasDirectLineOfSight(this.level, g.x, g.y, e.x, e.y)) continue;
         if (ENEMY_DEFS[e.kind].empable) {
           e.empTimer = cfg.empFrames;
           e.suspicion = 0;
@@ -2260,14 +2422,28 @@ export class InfiltrationEngine {
       this._damageEagleCore(coreDamage || damage, ownerSlot);
     }
 
+    // Dañar Generadores de Sabotaje si están en rango y línea de visión
+    for (const mt of this.level.missionTargets || []) {
+      if (mt.completed || mt.kind !== 'GENERATOR') continue;
+      if (Math.hypot(mt.x - x, mt.y - y) <= radius + 18 && hasDirectLineOfSight(this.level, x, y, mt.x, mt.y)) {
+        mt.hp -= damage;
+        if (mt.hp <= 0) {
+          mt.hp = 0;
+          mt.completed = true;
+          this._addFloatingText(mt.x, mt.y - 20, '⚡ ¡REACTOR DESTRUIDO!', '#facc15');
+        }
+      }
+    }
+
     const enemyFactor = fromEnemy ? 0.5 : 1;
     for (let ei = this.enemies.length - 1; ei >= 0; ei--) {
       const e = this.enemies[ei];
       const d = Math.hypot(e.x - x, e.y - y);
       if (d > radius + e.radius) continue;
+      if (!hasDirectLineOfSight(this.level, x, y, e.x, e.y)) continue;
       const fall = 1 - Math.min(1, d / (radius + e.radius)) * 0.45;
       e.hp -= Math.round(damage * fall * enemyFactor);
-      if (e.hp <= 0) this._killEnemy(ei);
+      if (e.hp <= 0) this._killEnemy(ei, ownerSlot);
       else if (!CAMERA_KINDS.has(e.kind) && e.kind !== ENEMY_KIND.LASER) {
         e.aiState = 'ALERT';
         e.alertMemory = 360;
@@ -2276,11 +2452,12 @@ export class InfiltrationEngine {
       }
     }
 
-    if (this.gameMode === GAME_MODE.EAGLE_RACE && ownerSlot !== null) {
+    if ((this.gameMode === GAME_MODE.EAGLE_RACE || this.gameMode === GAME_MODE.DEATHMATCH) && ownerSlot !== null) {
       for (const op of this.players) {
         if (!this._canHarmOperative(ownerSlot, op) || op.downed || op.dashTimer > 2 || op.hiddenInPropId) continue;
         const d = Math.hypot(op.x - x, op.y - y);
         if (d > radius + op.radius) continue;
+        if (!hasDirectLineOfSight(this.level, x, y, op.x, op.y)) continue;
         const fall = 1 - Math.min(1, d / (radius + op.radius)) * 0.5;
         this._damageOperative(op, Math.round(damage * fall), ownerSlot);
       }
@@ -2292,6 +2469,7 @@ export class InfiltrationEngine {
         if (op.downed || op.dashTimer > 2 || op.hiddenInPropId) continue;
         const d = Math.hypot(op.x - x, op.y - y);
         if (d > radius + op.radius) continue;
+        if (!hasDirectLineOfSight(this.level, x, y, op.x, op.y)) continue;
         const fall = 1 - Math.min(1, d / (radius + op.radius)) * 0.5;
         this._damageOperative(op, Math.round(damage * fall * pf));
       }
@@ -2549,8 +2727,8 @@ export class InfiltrationEngine {
 
       if (b.fromPlayer) {
         let consumed = false;
-        // En modo 1v1 / 2v2, las balas de un jugador también pueden dañar a rivales!
-        if (this.gameMode === GAME_MODE.EAGLE_RACE) {
+        // En modo Versus (Carrera o Deathmatch), las balas de un jugador también pueden dañar a rivales!
+        if (this.gameMode === GAME_MODE.EAGLE_RACE || this.gameMode === GAME_MODE.DEATHMATCH) {
           for (const op of this.players) {
             if (!this._canHarmOperative(b.ownerSlot, op)) continue;
             if (op.downed || op.dashTimer > 2 || op.hiddenInPropId || op.invulnTimer > 0) continue;
@@ -2571,6 +2749,28 @@ export class InfiltrationEngine {
           }
           if (consumed) continue;
         }
+        // Impacto en Generadores de Sabotaje (misión principal)
+        for (const mt of this.level.missionTargets || []) {
+          if (mt.completed || mt.kind !== 'GENERATOR') continue;
+          if (Math.hypot(b.x - mt.x, b.y - mt.y) <= 20) {
+            if (b.type === 'rocket') {
+              boom();
+            } else {
+              mt.hp -= b.damage;
+              this._spawnParticles(mt.x, mt.y, '#facc15', 5, 2.2);
+              if (mt.hp <= 0) {
+                mt.hp = 0;
+                mt.completed = true;
+                this._sfx('explosion', false, mt.x, mt.y);
+                this._addFloatingText(mt.x, mt.y - 22, '⚡ ¡REACTOR DESTRUIDO!', '#facc15');
+              }
+              kill();
+            }
+            consumed = true;
+            break;
+          }
+        }
+        if (consumed) continue;
         // Impacto en Antenas de Radio secundarias
         for (const obj of this.level.objectives || []) {
           if (obj.completed || obj.kind !== 'RADIO_ANTENNA') continue;
@@ -2846,7 +3046,8 @@ export class InfiltrationEngine {
   }
 
   _canHarmOperative(attackerSlot, targetOp) {
-    if (this.gameMode !== GAME_MODE.EAGLE_RACE || attackerSlot === null || attackerSlot === undefined) return false;
+    const isPvp = this.gameMode === GAME_MODE.EAGLE_RACE || this.gameMode === GAME_MODE.DEATHMATCH;
+    if (!isPvp || attackerSlot === null || attackerSlot === undefined) return false;
     if (targetOp.slot === attackerSlot) return false;
     if (this.raceTeamMode === 'ffa' || this.raceTeamMode === '1v1') return true;
     const atkOp = this.players.find((pl) => pl.slot === attackerSlot);
@@ -2909,6 +3110,7 @@ export class InfiltrationEngine {
 
   _damageOperative(op, amount, attackerSlot = null) {
     if (op.downed || op.hiddenInPropId || op.invulnTimer > 0) return;
+    op.lastDamagedFrame = this.frame;
     if (op.slot === this.localSlot) {
       this.camera.shake = Math.max(this.camera.shake, 4);
       if (this.damageIndicators) {
@@ -2930,8 +3132,8 @@ export class InfiltrationEngine {
     if (op.hp <= 0) {
       op.hp = 0;
       op.downed = true;
-      if (this.gameMode === GAME_MODE.EAGLE_RACE) {
-        op.respawnTimer = 240;
+      if (this.gameMode === GAME_MODE.EAGLE_RACE || this.gameMode === GAME_MODE.DEATHMATCH) {
+        op.respawnTimer = this.gameMode === GAME_MODE.DEATHMATCH ? 180 : 240;
         if (!op.stats) op.stats = { pvpKills: 0, deaths: 0, coreDamage: 0, aiKills: 0 };
         op.stats.deaths++;
         const killer = attackerSlot !== null ? this.players.find((pl) => pl.slot === attackerSlot) : null;
@@ -3094,9 +3296,6 @@ export class InfiltrationEngine {
   }
 
   _emitSoundPulse(x, y, radius) {
-    if (this.noiseRings) {
-      this.noiseRings.push({ x, y, r: 8, maxR: Math.min(240, radius), life: 24, maxLife: 24 });
-    }
     for (const e of this.enemies) {
       if (e.empTimer > 0 || ENEMY_DEFS[e.kind].stationary) continue;
       if (Math.hypot(e.x - x, e.y - y) > radius) continue;
@@ -4303,10 +4502,19 @@ export class InfiltrationEngine {
     if (this.extractionActive) {
       return { type: 'extract', x: this.level.playerSpawn.x, y: this.level.playerSpawn.y };
     }
+    if (this.gameMode === GAME_MODE.DEATHMATCH) return null;
     const locked = this.level.doors.filter((d) => !d.open);
     if (locked.length > 0) {
       const next = locked.reduce((a, b) => (b.y > a.y ? b : a));
       return { type: 'door', x: next.x, y: next.y };
+    }
+    const mt = this.level.missionType || 'DESTROY_EAGLE';
+    if (mt === 'SABOTAGE_GENERATORS' || mt === 'STEAL_ENIGMA') {
+      const nextT = (this.level.missionTargets || []).find((t) => !t.completed);
+      if (nextT) return { type: mt === 'STEAL_ENIGMA' ? 'enigma' : 'generator', x: nextT.x, y: nextT.y };
+    } else if (mt === 'ASSASSINATE_COMMAND') {
+      const nextE = this.enemies.find((e) => e.isMissionTarget && e.hp > 0);
+      if (nextE) return { type: 'command', x: nextE.x, y: nextE.y };
     }
     const core = this.level.eagleCore;
     return core.alive ? { type: 'eagle', x: core.x, y: core.y } : null;
@@ -4353,6 +4561,10 @@ export class InfiltrationEngine {
       gc: this.level.gasClouds.map((g) => ({ x: Math.round(g.x), y: Math.round(g.y), r: g.r, life: g.life })),
       ms: this.level.mortarStrikes.map((m) => ({ x: Math.round(m.x), y: Math.round(m.y), r: m.r, fuse: m.fuse, maxFuse: m.maxFuse })),
       dc: this.decoys.map((d) => ({ x: Math.round(d.x), y: Math.round(d.y) })),
+      mts: (this.level.missionTargets || []).map((t) => ({ hp: t.hp, c: t.completed ? 1 : 0 })),
+      bds: (this.bodies || []).filter((b) => !b.hidden).slice(-40),
+      als: (this.allies || []).map((a) => ({ x: Math.round(a.x), y: Math.round(a.y), f: Math.round((a.facing || 0) * 100) / 100 })),
+      pgs: (this.pings || []).map((p) => ({ x: Math.round(p.x), y: Math.round(p.y), by: p.by, color: p.color, life: p.life })),
       sb: this.speechBubbles.map((b) => ({ sid: b.speakerId, x: Math.round(b.x), y: Math.round(b.y), text: b.text, st: b.style })),
       bs: (this.level.bloodStains || []).slice(-120),
       pl: this.players.map((p) => ({
@@ -4413,7 +4625,7 @@ export class InfiltrationEngine {
     this.raceWinner = snap.rw || null;
     this.eagleAlertBanner = snap.eab || null;
 
-    const wantRace = this.gameMode === GAME_MODE.EAGLE_RACE;
+    const wantRace = this.gameMode === GAME_MODE.EAGLE_RACE || this.gameMode === GAME_MODE.DEATHMATCH;
     if (
       !this.level ||
       Boolean(this.level.isRaceArena) !== wantRace ||
@@ -4422,7 +4634,7 @@ export class InfiltrationEngine {
     ) {
       this.depth = snap.lv.d;
       this.level = wantRace
-        ? generateRaceArena(snap.lv.s, this.raceTeamMode)
+        ? generateRaceArena(snap.lv.s, this.raceTeamMode, this.gameMode === GAME_MODE.DEATHMATCH)
         : generateLevel(snap.lv.d, snap.lv.s);
       this.particles = [];
       this.afterimages = [];
@@ -4481,6 +4693,17 @@ export class InfiltrationEngine {
       });
     }
     if (Array.isArray(snap.bs)) lvl.bloodStains = snap.bs;
+    if (Array.isArray(snap.mts) && Array.isArray(lvl.missionTargets)) {
+      snap.mts.forEach((m, idx) => {
+        if (lvl.missionTargets[idx]) {
+          lvl.missionTargets[idx].hp = m.hp;
+          lvl.missionTargets[idx].completed = m.c === 1;
+        }
+      });
+    }
+    if (Array.isArray(snap.bds)) this.bodies = snap.bds;
+    if (Array.isArray(snap.als)) this.allies = snap.als.map((a) => ({ x: a.x, y: a.y, facing: a.f }));
+    if (Array.isArray(snap.pgs)) this.pings = snap.pgs;
     this.decoys = snap.dc || [];
     if (Array.isArray(snap.sb)) {
       this.speechBubbles = snap.sb.map((b) => ({

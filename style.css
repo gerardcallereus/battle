@@ -91,7 +91,10 @@ body {
   padding: 0.22rem 0.44rem;
   border-radius: 6px;
   font-size: 0.68rem;
-  width: 162px;
+  min-width: 148px;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   text-align: center;
 }
@@ -621,6 +624,18 @@ body {
   grid-template-columns: repeat(2, 1fr);
   gap: 0.45rem 0.65rem;
   text-align: left;
+}
+
+.settings-section-title {
+  grid-column: 1 / -1;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gold);
+  border-bottom: 1px solid rgba(250, 204, 21, 0.28);
+  padding-bottom: 0.18rem;
+  margin-top: 0.25rem;
 }
 
 .setting-row {

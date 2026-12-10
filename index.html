@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OPERACIÓN ÁGUILA DE HIERRO — Infiltración Táctica Co-op</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23111827'/%3E%3Cpath d='M16 4l4 8 8 2-6 6 2 8-8-4-8 4 2-8-6-6 8-2z' fill='%23f59e0b'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="style.css?v=23" />
+  <link rel="stylesheet" href="style.css?v=24" />
   <script src="./vendor/peerjs.min.js"></script>
 </head>
 <body>
@@ -17,8 +17,8 @@
         <div id="alertBadge" class="alert-pill hidden-state">🟢 OCULTO (SIGILO)</div>
         <div id="roomHudPill" class="room-pill hidden" title="Sala multijugador activa">🌐 SALA: -----</div>
         <div id="keycardPill" class="key-pill" title="Tarjetas de acceso de oficiales para abrir puertas">🔑 <span id="cntKeys">0</span></div>
-        <div class="core-box" title="Integridad del Núcleo del Águila">
-          <span>🦅 NÚCLEO</span>
+        <div class="core-box" title="Progreso del objetivo principal">
+          <span id="coreLabel">🦅 NÚCLEO</span>
           <div class="bar-track core-track">
             <div id="coreBar" class="bar-fill core-fill" style="width: 100%"></div>
           </div>
@@ -47,6 +47,7 @@
           <div id="weaponAmmo" class="weapon-ammo">12 / 12</div>
         </div>
         <button id="muteBtn" class="icon-btn" type="button" title="Silenciar / Activar sonido (N)">🔊</button>
+        <button id="pauseHudBtn" class="icon-btn" type="button" title="Pausa, Ajustes y Menú Principal (P / Esc)">⚙️</button>
       </div>
     </header>
 
@@ -106,10 +107,12 @@
             <div class="mode-selector-row">
               <label for="cfgGameMode" class="mp-label">Modo:</label>
               <select id="cfgGameMode" class="cfg-select mode-select">
-                <option value="CAMPAIGN">🏰 Campaña (20 Niveles Tácticos)</option>
+                <option value="CAMPAIGN">🏰 Campaña Táctica (20 Niveles · 4 Misiones)</option>
                 <option value="RACE_1V1">🦅 Carrera al Águila 1v1 (Bo3 + Hordas)</option>
                 <option value="RACE_2V2">🦅 Equipos 2v2 / hasta 4v4 (Bo3 + Hordas)</option>
-                <option value="RACE_FFA">⚔️ Todos contra Todos (FFA hasta 8 Jugadores)</option>
+                <option value="RACE_FFA">🦅 Carrera Todos contra Todos (FFA + Águila)</option>
+                <option value="PVP_DM">⚔️ Duelo a Muerte FFA (10 Bajas PvP, sin Águila)</option>
+                <option value="PVP_TDM">⚔️ Duelo por Equipos TDM (15 Bajas PvP, sin Águila)</option>
               </select>
             </div>
 
@@ -155,7 +158,9 @@
                 <option value="CAMPAIGN">🏰 Campaña Táctica Co-op (1–8 Jugadores)</option>
                 <option value="RACE_1V1">🦅 Carrera al Águila 1v1 (Bo3 + Hordas)</option>
                 <option value="RACE_2V2">🦅 Equipos hasta 4v4 (Elige Equipo A/B)</option>
-                <option value="RACE_FFA">⚔️ Todos contra Todos (FFA hasta 8 Jugadores)</option>
+                <option value="RACE_FFA">🦅 Carrera Todos contra Todos (FFA + Águila)</option>
+                <option value="PVP_DM">⚔️ Duelo a Muerte FFA (10 Bajas PvP)</option>
+                <option value="PVP_TDM">⚔️ Duelo por Equipos TDM (15 Bajas PvP)</option>
               </select>
             </div>
 
@@ -185,11 +190,33 @@
         <!-- PESTAÑA 3: CONFIGURACIÓN AVANZADA DE JUEGO, CONTROLES Y GORE -->
         <div id="tabSettings" class="tab-panel hidden">
           <div class="settings-grid">
+            <div class="settings-section-title">🎮 Controles y Mira</div>
+
             <label class="setting-row">
               <span>🎮 Modo de Control</span>
               <select id="cfgControlScheme" class="cfg-select">
                 <option value="wasd_mouse">WASD Mover + Ratón Apuntar/Disparar</option>
                 <option value="arrows_wasd_circle">Flechas Mover + A/D Círculo + Q Disparar</option>
+              </select>
+            </label>
+
+            <label class="setting-row">
+              <span>🎯 Velocidad Mira Teclado</span>
+              <select id="cfgAimSpeed" class="cfg-select">
+                <option value="0.7">Precisa (0.7×)</option>
+                <option value="1">Estándar (1.0×)</option>
+                <option value="1.45">Rápida (1.45×)</option>
+              </select>
+            </label>
+
+            <div class="settings-section-title">🔊 Audio y Gráficos</div>
+
+            <label class="setting-row">
+              <span>🔊 Volumen Efectos</span>
+              <select id="cfgVolume" class="cfg-select">
+                <option value="0">Silencio (0%)</option>
+                <option value="0.5">Medio (50%)</option>
+                <option value="1">Alto (100%)</option>
               </select>
             </label>
 
@@ -203,25 +230,6 @@
             </label>
 
             <label class="setting-row">
-              <span>💀 Dificultad Enemiga</span>
-              <select id="cfgDifficulty" class="cfg-select">
-                <option value="recruit">Recluta (0.75×)</option>
-                <option value="soldier">Soldado (1.0×)</option>
-                <option value="veteran">Veterano (1.32×)</option>
-                <option value="nightmare">🔥 Pesadilla Wolfenstein (1.68×)</option>
-              </select>
-            </label>
-
-            <label class="setting-row">
-              <span>🎯 Velocidad Mira Teclado</span>
-              <select id="cfgAimSpeed" class="cfg-select">
-                <option value="0.7">Precisa (0.7×)</option>
-                <option value="1">Estándar (1.0×)</option>
-                <option value="1.45">Rápida (1.45×)</option>
-              </select>
-            </label>
-
-            <label class="setting-row">
               <span>💬 Diálogos Cómicos</span>
               <select id="cfgBanter" class="cfg-select">
                 <option value="off">Silencioso</option>
@@ -230,13 +238,9 @@
               </select>
             </label>
 
-            <label class="setting-row">
-              <span>🔊 Volumen Efectos</span>
-              <select id="cfgVolume" class="cfg-select">
-                <option value="0">Silencio (0%)</option>
-                <option value="0.5">Medio (50%)</option>
-                <option value="1">Alto (100%)</option>
-              </select>
+            <label class="setting-check">
+              <input id="cfgMusicEnabled" type="checkbox" checked />
+              <span>🎵 Música Táctica Adaptativa</span>
             </label>
 
             <label class="setting-check">
@@ -254,14 +258,21 @@
               <span>⚡ Modo Ligero / Fluido (Máximo FPS)</span>
             </label>
 
-            <label class="setting-check">
-              <input id="cfgMusicEnabled" type="checkbox" checked />
-              <span>🎵 Música Táctica Adaptativa</span>
+            <div class="settings-section-title">⚔️ Reglas y Mutadores de Reto</div>
+
+            <label class="setting-row">
+              <span>💀 Dificultad Enemiga</span>
+              <select id="cfgDifficulty" class="cfg-select">
+                <option value="recruit">Recluta (0.75×)</option>
+                <option value="soldier">Soldado (1.0×)</option>
+                <option value="veteran">Veterano (1.32×)</option>
+                <option value="nightmare">🔥 Pesadilla Wolfenstein (1.68×)</option>
+              </select>
             </label>
 
             <label class="setting-check">
               <input id="cfgExtractionMode" type="checkbox" checked />
-              <span>🚁 Extracción (25s) tras destruir Águila (N4+)</span>
+              <span>🚁 Extracción (25s) al completar misión (N4+)</span>
             </label>
 
             <label class="setting-check">
@@ -326,6 +337,6 @@
     <footer id="controlsBar" class="controls-bar"></footer>
   </main>
 
-  <script type="module" src="src/main.js?v=23"></script>
+  <script type="module" src="src/main.js?v=24"></script>
 </body>
 </html>
